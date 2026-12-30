@@ -1,0 +1,13 @@
+SKU,Product Name,Category,Unit Price,In Stock
+P-001,Desk lamp,Lighting,34.5,true
+P-002,Floor lamp,Lighting,89,true
+P-003,LED strip,Lighting,19.99,false
+P-004,Notebook,Stationery,4.25,true
+P-005,"Gel pens, 10 pack",Stationery,8.75,true
+P-006,Desk planner,Stationery,15,true
+P-007,Office chair,Furniture,189,true
+P-008,Standing desk,Furniture,420,true
+P-009,Bookshelf,Furniture,135.5,false
+P-010,Webcam,Electronics,59.9,true
+P-011,Headset,Electronics,74.25,true
+P-012,"Monitor, 27""",Electronics,249,true

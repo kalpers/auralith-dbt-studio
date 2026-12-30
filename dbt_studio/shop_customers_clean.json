@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "model": {
+    "source": "seed.studio.Shop_customers",
+    "name": "Shop_customers_clean",
+    "columns": [
+      {
+        "source": "customer_id",
+        "name": "customer_id",
+        "table": "main",
+        "trim": false,
+        "case": "",
+        "not_null": true,
+        "unique": true,
+        "accepted": null,
+        "total": "",
+        "period": ""
+      },
+      {
+        "source": "customer name",
+        "name": "customer_name",
+        "table": "main",
+        "trim": true,
+        "case": "",
+        "not_null": false,
+        "unique": false,
+        "accepted": null,
+        "total": "",
+        "period": ""
+      },
+      {
+        "source": "email",
+        "name": "email",
+        "table": "main",
+        "trim": false,
+        "case": "",
+        "not_null": true,
+        "unique": false,
+        "accepted": null,
+        "total": "",
+        "period": ""
+      },
+      {
+        "source": "state",
+        "name": "state",
+        "table": "main",
+        "trim": false,
+        "case": "upper",
+        "not_null": false,
+        "unique": false,
+        "accepted": null,
+        "total": "",
+        "period": ""
+      },
+      {
+        "source": "zip code",
+        "name": "zip_code",
+        "table": "main",
+        "trim": false,
+        "case": "",
+        "not_null": false,
+        "unique": false,
+        "accepted": null,
+        "total": "",
+        "period": ""
+      },
+      {
+        "source": "signup date",
+        "name": "signup_date",
+        "table": "main",
+        "trim": false,
+        "case": "",
+        "not_null": false,
+        "unique": false,
+        "accepted": null,
+        "total": "",
+        "period": ""
+      }
+    ],
+    "join": null,
+    "filters": [],
+    "summary": false,
+    "count_name": null
+  },
+  "files": {
+    "sql": "bac6de4916578016b543d7f72a3c06b9d4f04d0919db3a087e03fe05ca626a23",
+    "yml": "6405baf090a45b37758798ea46253c29c3864b937e42aa51ea1d079e2db356e7"
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "model": {
+    "source": "seed.studio.Shop_orders_Orders",
+    "name": "Shop_orders_Orders_clean",
+    "columns": [
+      {
+        "source": "amount",
+        "name": "total_amount",
+        "table": "main",
+        "trim": false,
+        "case": "",
+        "not_null": false,
+        "unique": false,
+        "accepted": null,
+        "total": "sum",
+        "period": ""
+      },
+      {
+        "source": "category",
+        "name": "category",
+        "table": "join",
+        "trim": false,
+        "case": "",
+        "not_null": false,
+        "unique": false,
+        "accepted": null,
+        "total": "",
+        "period": ""
+      }
+    ],
+    "join": {
+      "source": "seed.studio.Shop_products",
+      "left": "sku",
+      "right": "sku",
+      "keep": "all"
+    },
+    "filters": [
+      {
+        "table": "main",
+        "column": "status",
+        "op": "is",
+        "value": "shipped"
+      }
+    ],
+    "summary": true,
+    "count_name": "row_count"
+  },
+  "files": {
+    "sql": "02be3a021eab20080c0c0e74966db4a3b04505d0cead6e4c5a965999a7626fa4"
+  }
+}

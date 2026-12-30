@@ -1,0 +1,6 @@
+# Written by dbt Studio: columns to load as text, so codes keep their leading zeros.
+seeds:
+- name: Shop_customers
+  config:
+    column_types:
+      ZIP Code: varchar

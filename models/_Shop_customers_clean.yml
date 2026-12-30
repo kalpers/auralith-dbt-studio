@@ -1,0 +1,10 @@
+models:
+- name: Shop_customers_clean
+  columns:
+  - name: customer_id
+    data_tests:
+    - not_null
+    - unique
+  - name: email
+    data_tests:
+    - not_null
