@@ -1,0 +1,119 @@
+import { useEffect, useState } from 'react'
+import { api, publishChanges } from './api.js'
+
+const NOTES = {
+  waiting: 'published, waiting to be merged',
+  conflict: 'also changed on GitHub by someone else, so it needs combining by hand',
+}
+
+export default function Publish({ changes, running, lastBuild }) {
+  const [found, setFound] = useState(null) // null while the form is closed
+  const [ticked, setTicked] = useState([])
+  const [title, setTitle] = useState('')
+  const [agreed, setAgreed] = useState(false)
+  const [who, setWho] = useState({ name: '', email: '' })
+  const [done, setDone] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
+
+  const close = () => { setFound(null); setError('') }
+  useEffect(close, [changes]) // the list is out of date once a file changes
+
+  async function attempt(label, work) {
+    setBusy(label)
+    setError('')
+    try {
+      await work()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const review = () => attempt('Looking for changes…', async () => {
+    const status = await api('/publish')
+    setDone(null)
+    setAgreed(false)
+    setTicked(status.items.filter((i) => i.state === 'ready').map((i) => i.id))
+    setFound(status)
+  })
+
+  const send = () => attempt('Publishing…', async () => {
+    setDone(await publishChanges({ title, items: ticked, version: found.version, ...who }))
+    setFound(null)
+    setTitle('')
+  })
+
+  const seeds = found?.items.filter((i) => i.kind === 'seed' && i.action !== 'deleted' && ticked.includes(i.id)) ?? []
+  const unnamed = found?.needs_name && !(who.name.trim() && who.email.trim())
+  const ready = ticked.length > 0 && title.trim().length >= 3 && (seeds.length === 0 || agreed) && !unnamed
+
+  return (
+    <section>
+      <h2>Publish</h2>
+      <p className="muted">Send your work to GitHub, where it’s tested and can be reviewed before it goes live.</p>
+      {!found && <button disabled={running || busy} onClick={review}>{busy || 'Review and publish'}</button>}
+
+      {found && found.outdated > 0 && (
+        <p className="muted">GitHub has newer versions of {found.outdated} {found.outdated === 1 ? 'item' : 'items'} you haven’t changed. Publishing won’t affect them.</p>
+      )}
+      {found && found.items.length === 0 && (
+        <>
+          <p>There’s nothing to publish. Everything here is already on GitHub.</p>
+          <button onClick={close}>Close</button>
+        </>
+      )}
+      {found && found.items.length > 0 && (
+        <fieldset disabled={running || Boolean(busy)}>
+          <p>Choose what to send to <strong>{found.repository}</strong>:</p>
+          <ul className="seeds">
+            {found.items.map((i) => (
+              <li key={i.id}>
+                <label>
+                  <input
+                    type="checkbox" disabled={i.state === 'conflict'} checked={ticked.includes(i.id)}
+                    onChange={(e) => { setAgreed(false); setTicked(e.target.checked ? [...ticked, i.id] : ticked.filter((id) => id !== i.id)) }}
+                  /> {i.name} <span>{i.kind === 'file' ? '' : `${i.kind}, `}{i.action}{NOTES[i.state] ? `, ${NOTES[i.state]}` : ''}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <label className="field">
+            Describe the change
+            <input type="text" size="50" maxLength="100" value={title} onChange={(e) => setTitle(e.target.value)} />
+          </label>
+          {found.needs_name && (
+            <>
+              <p className="muted">These are shown with your changes, to anyone who can see the repository.</p>
+              <label className="field">Your name <input type="text" value={who.name} onChange={(e) => setWho({ ...who, name: e.target.value })} /></label>
+              <label className="field">Your email address <input type="text" value={who.email} onChange={(e) => setWho({ ...who, email: e.target.value })} /></label>
+            </>
+          )}
+          {seeds.length > 0 && (
+            <div className="notice warn">
+              This uploads every row of {seeds.map((i) => i.name).join(', ')}. Anyone who can see the repository can read
+              it, and it stays in the history even if you delete it later.
+              <div className="row">
+                <label><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> This data is OK to share</label>
+              </div>
+            </div>
+          )}
+          {lastBuild && !lastBuild.ok && <p className="warn">Your last build had problems, so GitHub’s checks will probably fail too.</p>}
+          <div className="row">
+            <button className="primary" disabled={!ready} onClick={send}>{busy || 'Publish'}</button>
+            <button onClick={close}>Cancel</button>
+          </div>
+        </fieldset>
+      )}
+
+      {error && <p className="notice bad" role="alert">{error}</p>}
+      {done && (
+        <div className="notice good" role="status">
+          Sent to GitHub. {done.url ? 'One step left: open the page below and click “Create pull request”.' : `Your work is on the branch ${done.branch}.`}
+          {done.url && <div className="row"><a href={done.url} target="_blank" rel="noreferrer">Open the pull request page</a></div>}
+        </div>
+      )}
+    </section>
+  )
+}

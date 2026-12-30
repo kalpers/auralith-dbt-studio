@@ -337,6 +337,10 @@ def _parents(project: Project, recipes: dict[str, dict]) -> dict[str, set[str]]:
     return parents
 
 
+def reads_from(project: Project) -> dict[str, set[str]]:
+    return _parents(project, _recipes(project))
+
+
 def used_by(project: Project) -> dict[str, list[str]]:
     """What reads from each thing in the project, by lower-case name."""
     users: dict[str, list[str]] = {}

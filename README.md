@@ -41,6 +41,8 @@ The page opens in your browser. Keep the black window open while you work, and c
    click **Preview** and **Save model**.
 4. **Build again**, then read the results. If a check fails, **Show these rows** lists the rows to fix.
 5. **Click View rows**, then **Download for Excel** or **Download CSV**.
+6. **Share your work** with **Review and publish**. Tick the changes, describe them and click **Publish**, then open the
+   pull request on GitHub. This needs [Git](https://git-scm.com) and a project you got with `git clone`, not a ZIP.
 
 ## Try it with the sample shop
 
@@ -85,8 +87,8 @@ see [deploy/README.md](deploy/README.md).
 - **Column names are tidied when you upload**, so "Customer Name" becomes `customer_name`. Your original file isn't changed.
 - **Your data stays on your computer.** The page isn't open to other computers. Setup and the first build need the
   internet to download software.
-- **Uploaded files can end up on GitHub.** Files in `seeds` are part of the project, so committing and pushing
-  uploads them, and they stay in its history even if you delete them later. Leave private data out of your commits.
+- **Uploaded files can end up on GitHub.** Files in `seeds` are part of the project, so publishing
+  uploads them, and they stay in its history even if you delete them later. Leave private data out of what you publish.
 - **Deleted seeds are kept** in `.studio\deleted` so you can bring them back. Delete that folder to remove them for good.
 - **Files can be up to 50 MB.** Seeds are meant for small and medium tables.
 - **Models edited by hand** can't be changed on the page any more, so your edits are never overwritten.

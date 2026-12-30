@@ -3,6 +3,7 @@ import { api, startBuild } from './api.js'
 import Seeds from './Seeds.jsx'
 import Builder from './Builder.jsx'
 import Lineage from './Lineage.jsx'
+import Publish from './Publish.jsx'
 import Results from './Results.jsx'
 
 export default function App() {
@@ -93,6 +94,8 @@ export default function App() {
       {run && run.state !== 'none' && <Results key={run.started_at} run={run} onRebuild={() => build(true)} />}
 
       {!running && <Lineage changes={changes} results={run?.results ?? []} />}
+
+      <Publish changes={changes} running={running} lastBuild={run?.state === 'done' ? run : null} />
     </main>
   )
 }

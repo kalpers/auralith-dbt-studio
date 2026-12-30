@@ -39,6 +39,8 @@ export const keepAsText = (name, columns) => post(`/seeds/${encodeURIComponent(n
 
 export const previewModel = (model) => post('/models/preview', model)
 
+export const publishChanges = (body) => post('/publish', body)
+
 export const createModel = (model) => post('/models', model)
 
 export const updateModel = (model) => post(`/models/${encodeURIComponent(model.name)}`, model, 'PUT')

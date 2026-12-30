@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import library, models, seed_bin
+from . import library, models, publish, seed_bin
 from .columns import keep_as_text
 from .download import TYPES, chunks, table_file
 from .excel import ChooseSheet
@@ -35,6 +35,14 @@ class BuildOptions(BaseModel):
 
 class TextColumns(BaseModel):
     columns: list[str]
+
+
+class Publication(BaseModel):
+    title: str
+    items: list[str]
+    version: str
+    name: str = ""
+    email: str = ""
 
 
 class DeleteOptions(BaseModel):
@@ -191,6 +199,17 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
     def swap_model(name: str):
         with runner.exclusive():
             return library.swap(project, name)
+
+    @app.get("/api/publish")
+    def publish_status():
+        return publish.status(project)
+
+    @app.post("/api/publish", status_code=201)
+    def publish_changes(body: Publication):
+        # Only a build is a problem here: it can't change these files, but it's still judging them.
+        if (runner.current or {}).get("state") == "running":
+            raise Busy
+        return publish.publish(project, body.title, body.items, body.version, body.name, body.email)
 
     dist = WEBAPP / "frontend" / "dist"
     if dist.is_dir():

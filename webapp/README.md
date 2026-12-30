@@ -47,6 +47,9 @@ Tests (real dbt runs, in temporary folders):
 - "How tables connect" is worked out from the files and dbt's manifest, so it includes models that aren't built yet.
 - "Show these rows" on a failed check runs dbt's own compiled SQL, read-only, to find them.
 - Downloads hold the whole table. Excel keeps 15 digits, so longer numbers are written as text.
+- "Publish" pushes a new `studio/...` branch to `origin`, built on top of GitHub's main branch in a separate Git index.
+  It never pushes to main or changes your files, branch or staged changes. Only dbt's folders, `dbt_studio/` and
+  `dbt_project.yml` are included. What was sent is remembered in `.studio/published.json`.
 - There is no login. The server only listens on this computer and refuses other websites.
 - The page's title is in `dbt_studio/title.txt`. Without it, the page shows dbt's project name.
 - `DBT_STUDIO_PROJECT` points it at a different dbt project folder.
