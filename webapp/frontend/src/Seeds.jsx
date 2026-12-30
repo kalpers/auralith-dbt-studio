@@ -20,10 +20,12 @@ export default function Seeds({ seeds, deleted, disabled, onSaved }) {
     try {
       const seed = await uploadSeed(file, overwrite, sheet)
       const rows = `${seed.rows.toLocaleString()} ${seed.rows === 1 ? 'row' : 'rows'}`
+      const [renamed] = seed.renamed
       setMessage({
         kind: seed.note ? 'warn' : 'good',
         codes: seed,
         text: `${seed.replaced ? 'Replaced' : 'Added'} ${seed.name}.csv with ${rows}. ` +
+          (renamed ? `Column names were tidied, such as “${renamed[0]}” to ${renamed[1]}. ` : '') +
           (seed.columns_changed ? REBUILD : NEXT) + (seed.note ? ` ${seed.note}` : ''),
       })
       onSaved()

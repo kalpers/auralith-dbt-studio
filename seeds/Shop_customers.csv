@@ -1,4 +1,4 @@
-customer_id,Customer Name,Email,State,ZIP Code,Signup Date
+customer_id,customer_name,email,state,zip_code,signup_date
 101,Mia Nguyen,mia.nguyen1@example.com,CA,94110,2024-09-07
 102,Chen Garcia,chen.garcia2@example.com,NJ,07030,2025-11-23
 103,Diego Smith,diego.smith3@example.com,TX,75201,2025-03-08

@@ -17,7 +17,7 @@
         "period": ""
       },
       {
-        "source": "customer name",
+        "source": "customer_name",
         "name": "customer_name",
         "table": "main",
         "trim": true,
@@ -53,7 +53,7 @@
         "period": ""
       },
       {
-        "source": "zip code",
+        "source": "zip_code",
         "name": "zip_code",
         "table": "main",
         "trim": false,
@@ -65,7 +65,7 @@
         "period": ""
       },
       {
-        "source": "signup date",
+        "source": "signup_date",
         "name": "signup_date",
         "table": "main",
         "trim": false,
@@ -83,7 +83,7 @@
     "count_name": null
   },
   "files": {
-    "sql": "bac6de4916578016b543d7f72a3c06b9d4f04d0919db3a087e03fe05ca626a23",
+    "sql": "6ac59a02534cb794a1253447d034f7ae736323c17f4800b3092fd01ef3063800",
     "yml": "6405baf090a45b37758798ea46253c29c3864b937e42aa51ea1d079e2db356e7"
   }
 }

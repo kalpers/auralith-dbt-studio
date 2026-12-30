@@ -1,4 +1,4 @@
-SKU,Product Name,Category,Unit Price,In Stock
+sku,product_name,category,unit_price,in_stock
 P-001,Desk lamp,Lighting,34.5,true
 P-002,Floor lamp,Lighting,89,true
 P-003,LED strip,Lighting,19.99,false

@@ -211,7 +211,8 @@ def _tests(model: Model) -> str | None:
             values = [v.replace("'", "''") for v in _allowed(column)]
             tests.append({"accepted_values": {"arguments": {"values": values}}})
         if tests:
-            described.append({"name": column.name, "data_tests": tests})
+            quoted = {"quote": True} if quote(column.name) != column.name else {}  # dbt's checks need telling
+            described.append({"name": column.name, **quoted, "data_tests": tests})
     if not described:
         return None
     return yaml.safe_dump({"models": [{"name": model.name, "columns": described}]}, sort_keys=False, allow_unicode=True)

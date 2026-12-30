@@ -28,6 +28,8 @@ Tests (real dbt runs, in temporary folders):
   and previews share one lock, because dbt fails on Windows if anything has the file open.
 - Excel files (`.xlsx`, `.xlsm`) are converted to CSV in `backend/excel.py`. It uses saved formula
   results and includes hidden or filtered rows. With several sheets, you pick one.
+- Column names are tidied on upload ("Customer Name" becomes `customer_name`), because Postgres treats capitals as
+  part of a name and DuckDB doesn't. Replacing a file keeps the names the seed already has.
 - "Keep as text" writes `seeds/_<seed>_columns.yml`, which sets dbt's `column_types`. After each build the
   app compares those columns with the real table, because dbt doesn't change an existing one.
 - "New model" writes `models/<name>.sql`, plus `models/_<name>.yml` when checks are chosen. It never changes

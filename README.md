@@ -76,6 +76,7 @@ The original workbooks are in `sample_files`. Upload the ones in `Broken on purp
 
 ## Good to know
 
+- **Column names are tidied when you upload**, so "Customer Name" becomes `customer_name`. Your original file isn't changed.
 - **Your data stays on your computer.** The page isn't open to other computers. Setup and the first build need the
   internet to download software.
 - **Uploaded files can end up on GitHub.** Files in `seeds` are part of the project, so committing and pushing
@@ -93,6 +94,7 @@ The original workbooks are in `sample_files`. Upload the ones in `Broken on purp
 | `models` | The SQL behind each model |
 | `dbt_studio` | The page's title, and the choices behind each model made on the page |
 | `sample_files` | Workbooks to practise with |
+| `deploy` | Settings for running the project on Postgres |
 | `webapp` | The app itself |
 | `dbt_project.yml`, `profiles.yml` | dbt's settings |
 | `warehouse.duckdb` | The finished tables, created by the first build and not stored in Git |
@@ -104,8 +106,9 @@ To change the page's title, edit `dbt_studio\title.txt`.
 The backend is FastAPI, the frontend is React, and dbt runs through its command line (`dbt-oss`). It's an ordinary dbt
 project, so you can also run `.venv\Scripts\dbt build` yourself.
 
-GitHub runs `dbt build` on every push to `main` and every pull request, in a temporary database. Results are on the
-repository's **Actions** tab, and the steps are in `.github/workflows/dbt-check.yml`.
+GitHub builds the project on every push to `main` and every pull request, in temporary databases: once with `dbt-oss` and
+DuckDB, as the app does, and once with dbt Core and Postgres. Results are on the repository's **Actions** tab. The steps
+are in `.github/workflows/dbt-check.yml`, and the Postgres settings are in `deploy`.
 
 How the app works and how to run its tests are
 in [webapp/README.md](webapp/README.md).

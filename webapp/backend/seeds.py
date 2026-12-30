@@ -4,6 +4,7 @@ import io
 import os
 import re
 import tempfile
+import unicodedata
 from pathlib import Path
 
 from .columns import find_seed, number_codes, quoted, text_columns
@@ -81,6 +82,44 @@ def _check_header(row: list[str]) -> list[str]:
     return names
 
 
+def tidy_columns(names: list[str], keep=()) -> list[str]:
+    """"Customer Name" becomes customer_name, which every database reads the same way.
+
+    Names in `keep` stay as they are, because models may already use them.
+    """
+    keep = {n for n in names if n in set(keep)}
+    taken, tidied = {n.lower() for n in keep}, []
+    for number, name in enumerate(names, start=1):
+        if name not in keep:
+            base = re.sub(r"\W+", "_", unicodedata.normalize("NFKC", name).lower()).strip("_") or f"column_{number}"
+            if base[0].isdigit():
+                base = f"col_{base}"
+            base = base.encode("utf-8")[:58].decode("utf-8", "ignore")  # Postgres allows 63 bytes
+            name, extra = base, 2
+            while name in taken:
+                name, extra = f"{base}_{extra}", extra + 1
+            taken.add(name)
+        tidied.append(name)
+    return tidied
+
+
+def replace_header(data: bytes, names: list[str]) -> bytes:
+    """The same CSV with other column names. The rows aren't touched."""
+    text, used = data.decode("utf-8-sig"), 0
+
+    def lines():
+        nonlocal used
+        for line in io.StringIO(text, newline=""):
+            used += len(line)
+            yield line
+
+    next(row for row in csv.reader(lines()) if row)
+    ending = re.search(r"[\r\n]*$", text[:used])[0]
+    header = io.StringIO()
+    csv.writer(header, lineterminator=ending).writerow(names)
+    return (header.getvalue() + text[used:]).encode("utf-8")
+
+
 def read_header(path: Path) -> list[str]:
     try:
         with path.open(encoding="utf-8-sig", newline="") as handle:
@@ -152,10 +191,13 @@ def save_seed(project: Project, filename: str, data: bytes, overwrite: bool, she
     if stem.lower() in project.model_names():
         raise ProjectError(f"A model is already called “{stem}”. Rename the file so the two don't clash.")
 
-    header, rows = check_csv(data)
+    original, rows = check_csv(data)
+    existing = find_seed(project, stem)
+    header = tidy_columns(original, read_header(existing) if existing else ())
+    if header != original:
+        data = replace_header(data, header)
     codes = number_codes(data, text_columns(project, stem))
     note = " ".join(filter(None, [note, codes_note(codes)])) or None
-    existing = find_seed(project, stem)
     if existing and not overwrite:
         raise SeedExists(existing.stem)
 
@@ -173,6 +215,7 @@ def save_seed(project: Project, filename: str, data: bytes, overwrite: bool, she
     return {
         "name": destination.stem,
         "columns": header,
+        "renamed": [[old, new] for old, new in zip(original, header) if old != new],
         "rows": rows,
         "replaced": bool(existing),
         "note": note,

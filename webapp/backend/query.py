@@ -21,6 +21,11 @@ FILTERS = {
     "other": {"blank", "not_blank"},
 }
 ROW = "studio_row_number"
+# Postgres reserves these and DuckDB doesn't. Unquoted, "user" would even mean something else there.
+POSTGRES_WORDS = {
+    "current_catalog", "current_date", "current_role", "current_schema", "current_time", "current_timestamp",
+    "current_user", "grant", "localtime", "localtimestamp", "session_user", "system_user", "user",
+}
 
 
 @lru_cache
@@ -31,7 +36,7 @@ def _keywords() -> set[str]:
 
 
 def quote(name: str) -> str:
-    if re.fullmatch(r"[a-z_][a-z0-9_]*", name) and name not in _keywords():
+    if re.fullmatch(r"[a-z_][a-z0-9_]*", name) and name not in _keywords() | POSTGRES_WORDS:
         return name
     return '"' + name.replace('"', '""') + '"'
 
@@ -78,7 +83,7 @@ def condition(rule, column: str, duckdb_type: str) -> str:
     # Like Excel, text matches whatever its capitals or the spaces around it.
     text = f"lower(trim({column}))"
     if rule.op == "contains":
-        return f"contains({text}, {literal(value.lower())})"
+        return f"strpos({text}, {literal(value.lower())}) > 0"
     if rule.op in {"any_of", "none_of"}:
         values = dict.fromkeys(line.strip().lower() for line in value.splitlines() if line.strip())
         listed = f"{text} in ({', '.join(map(literal, values))})"

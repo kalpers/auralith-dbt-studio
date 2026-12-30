@@ -1,4 +1,5 @@
-# Builds the whole dbt project from scratch and runs its checks, in a temporary database.
+# Builds the whole dbt project from scratch and runs its checks, in temporary databases:
+# on DuckDB as the app does, and on Postgres as production will.
 name: dbt check
 
 on:
@@ -15,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  duckdb:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -29,3 +30,31 @@ jobs:
         run: pip install "$(grep '^dbt-oss' webapp/requirements.txt)"
       - name: Build the tables and run the checks
         run: dbt build
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: temporary
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      # This database exists only while the check runs.
+      DBT_POSTGRES_HOST: localhost
+      DBT_POSTGRES_DATABASE: postgres
+      DBT_POSTGRES_USER: postgres
+      DBT_ENV_SECRET_POSTGRES_PASSWORD: temporary
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install dbt Core
+        run: pip install -r deploy/requirements.txt
+      - name: Build the tables and run the checks
+        run: dbt build --profiles-dir deploy --profile postgres

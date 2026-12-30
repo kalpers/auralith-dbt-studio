@@ -3,4 +3,4 @@ seeds:
 - name: Shop_customers
   config:
     column_types:
-      ZIP Code: varchar
+      zip_code: varchar

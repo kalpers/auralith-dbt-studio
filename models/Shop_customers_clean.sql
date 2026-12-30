@@ -1,8 +1,8 @@
 select
     customer_id,
-    nullif(trim("customer name"), '') as customer_name,
+    nullif(trim(customer_name), '') as customer_name,
     email,
     upper(state) as state,
-    "zip code" as zip_code,
-    "signup date" as signup_date
+    zip_code,
+    signup_date
 from {{ ref('Shop_customers') }}

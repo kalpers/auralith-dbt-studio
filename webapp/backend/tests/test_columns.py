@@ -42,7 +42,8 @@ def test_someone_elses_settings_are_left_alone(project):
 
 
 def test_awkward_names_survive_yaml(project):
-    save_seed(project, "odd.csv", 'a: b,"#x",yes\n01,02,03\n'.encode(), False)
+    # Not uploaded, because that would tidy the names.
+    (project.seeds_dir / "odd.csv").write_text('a: b,"#x",yes\n01,02,03\n', "utf-8")
     keep_as_text(project, "odd", ["a: b", "#x", "yes"])
     content = yaml.safe_load((project.seeds_dir / "_odd_columns.yml").read_text("utf-8"))
     assert content["seeds"][0]["config"]["column_types"] == {"a: b": "varchar", "#x": "varchar", "yes": "varchar"}
