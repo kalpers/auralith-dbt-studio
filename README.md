@@ -1,0 +1,106 @@
+# Auralith dbt Studio
+
+Turn spreadsheets into clean, checked tables, without the command line, Git or YAML.
+
+dbt Studio is a web page that runs on your own computer. You upload CSV or Excel files, tidy and combine them by
+choosing options, and download the results. Behind the page, [dbt](https://www.getdbt.com/) does the work and
+[DuckDB](https://duckdb.org/) stores the tables. It's made for people who know Excel or SQL.
+
+## What you can do
+
+- **Upload** CSV and Excel files. Problems such as a title above the table or a repeated column name are explained
+  in plain English.
+- **Tidy** a table: choose and rename columns, trim spaces and change capitals.
+- **Combine** two tables, **filter** rows, and **summarize** with groups and totals.
+- **Check** the data for blanks, duplicates and unexpected values, and see the rows that fail.
+- **See how tables connect**, from the uploaded files to the finished tables.
+- **Download** any finished table for Excel or as CSV.
+- **Undo** a replaced file or an edited model, and bring back deleted ones.
+
+## Get started
+
+You need Windows and:
+
+- [Python](https://www.python.org/downloads/) 3.11 or newer, 64-bit
+- [Node.js](https://nodejs.org) 22.12 or newer (the LTS version is fine)
+
+Then:
+
+1. Get the project folder. On GitHub, choose **Code > Download ZIP** and unzip it, or use `git clone`.
+2. Double-click `Start dbt Studio.cmd`.
+3. The first time, type `y` to let it download what it needs (about 450 MB). This can take a few minutes.
+
+The page opens in your browser. Keep the black window open while you work, and close it to stop.
+
+## The basic steps
+
+1. **Upload a file** under **Seeds**. A seed is a file that becomes a table. If an Excel file has several sheets, you
+   choose one. If the page says a column's values start with zeros, such as ZIP codes, click **Keep as text**.
+2. **Click Run dbt build.** This loads your files and creates your tables. Run it again after any change.
+3. **Click New model** to make a new table from one you've built. Choose what to start from, pick your options, then
+   click **Preview** and **Save model**.
+4. **Build again**, then read the results. If a check fails, **Show these rows** lists the rows to fix.
+5. **Click View rows**, then **Download for Excel** or **Download CSV**.
+
+## Try it with the sample shop
+
+The project comes with a made-up shop: customers, products, orders and returns. To find sales by category:
+
+1. Click **Run dbt build**, then **New model**.
+2. Start from `Shop_orders_Orders` and name the model `category_sales`.
+3. Combine it with `Shop_products`, matching `sku` with `sku`.
+4. Add a filter: `status` **is** `shipped`.
+5. Tick **Summarize with totals**. Then tick `category` to group by it, and `amount` to total it.
+6. Click **Preview**. You should see:
+
+   | Category | Total |
+   |---|---:|
+   | Electronics | 21,090.40 |
+   | Furniture | 55,187.50 |
+   | Lighting | 9,561.32 |
+   | Stationery | 1,788.00 |
+
+7. Click **Save model** and build again.
+
+The original workbooks are in `sample_files`. Upload the ones in `Broken on purpose` to see how problems are explained.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| "The columns in this CSV have changed" | Click **Rebuild from scratch**. |
+| "Everything was built, but 2 checks found problems" | Your tables are ready, but some data broke a rule. Click **Show these rows**, fix the file, and upload it again. |
+| A seed or model can't be deleted | Something else uses it. Delete that first. |
+| A table or file is in use | Close it in Excel or any other program, then try again. |
+| Setup fails | Read the message, then double-click the start file again. Details are in `.studio\setup.log`. |
+
+## Good to know
+
+- **Your data stays on your computer.** The page isn't open to other computers. Setup and the first build need the
+  internet to download software.
+- **Uploaded files can end up on GitHub.** Files in `seeds` are part of the project, so committing and pushing
+  uploads them, and they stay in its history even if you delete them later. Leave private data out of your commits.
+- **Deleted seeds are kept** in `.studio\deleted` so you can bring them back. Delete that folder to remove them for good.
+- **Files can be up to 50 MB.** Seeds are meant for small and medium tables.
+- **Models edited by hand** can't be changed on the page any more, so your edits are never overwritten.
+
+## What's in the folder
+
+| Item | What it holds |
+|---|---|
+| `Start dbt Studio.cmd` | Sets up and starts the app |
+| `seeds` | Uploaded data, as CSV files |
+| `models` | The SQL behind each model |
+| `dbt_studio` | The page's title, and the choices behind each model made on the page |
+| `sample_files` | Workbooks to practise with |
+| `webapp` | The app itself |
+| `dbt_project.yml`, `profiles.yml` | dbt's settings |
+| `warehouse.duckdb` | The finished tables, created by the first build and not stored in Git |
+
+To change the page's title, edit `dbt_studio\title.txt`.
+
+## For developers
+
+The backend is FastAPI, the frontend is React, and dbt runs through its command line (`dbt-oss`). It's an ordinary dbt
+project, so you can also run `.venv\Scripts\dbt build` yourself. How the app works and how to run its tests are
+in [webapp/README.md](webapp/README.md).
