@@ -1,0 +1,101 @@
+# Tests dbt Studio itself: the page and the program behind it. The dbt project has its own checks.
+name: app check
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # dbt Studio runs on Windows, so that's where it's tested. In two halves, to take less time.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [0, 1]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.10" # the same as .venv
+      - name: Install dbt Studio
+        run: pip install -r webapp/requirements-dev.txt -c ci/requirements.txt
+      - name: Run half of the tests
+        run: |
+          files=$(ls webapp/backend/tests/test_*.py | grep -v test_postgres | awk 'NR % 2 == ${{ matrix.half }}')
+          echo "$files"
+          python -m pytest -q $files
+
+  # GitHub only offers temporary databases on Linux.
+  postgres-tests:
+    runs-on: ubuntu-24.04 # newer versions of Ubuntu on GitHub do not offer Python 3.12.10
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: temporary
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      # This database exists only while the tests run.
+      DBT_STUDIO_TEST_POSTGRES: postgresql://postgres:temporary@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.10" # the same as .venv
+      - name: Install dbt Studio
+        run: pip install -r webapp/requirements-dev.txt -c ci/requirements.txt
+      - name: Install dbt Core, as the page does
+        run: python -c "from webapp.backend import postgres_build; postgres_build.install()"
+      - name: Run the Postgres tests
+        shell: bash
+        run: python -m pytest -q -rs webapp/backend/tests/test_postgres*.py | tee "$RUNNER_TEMP/tests.txt"
+      - name: Check that none were skipped
+        run: "! grep -E '[0-9]+ skipped' \"$RUNNER_TEMP/tests.txt\""
+
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Build the page
+        working-directory: webapp/frontend
+        run: |
+          npm ci --no-fund --no-audit
+          npm run build
+
+  # One result for all of the above, so the rules for main only need to name this one.
+  app:
+    needs: [windows, postgres-tests, page]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that everything passed
+        run: |
+          echo "$RESULTS"
+          [ "$RESULTS" = "success success success" ]
+        env:
+          RESULTS: ${{ needs.windows.result }} ${{ needs.postgres-tests.result }} ${{ needs.page.result }}
