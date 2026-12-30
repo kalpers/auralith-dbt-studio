@@ -1,5 +1,4 @@
 """The HTTP API, and the built frontend when there is one."""
-import math
 import mimetypes
 import os
 import sys
@@ -13,15 +12,16 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from . import models
 from .columns import keep_as_text
 from .excel import ChooseSheet
 from .project import Project, ProjectError
 from .runner import Busy, Runner
 from .seeds import MAX_BYTES, SeedExists, other_version, save_seed, swap_version
+from .warehouse import opened, sample
 
 WEBAPP = Path(__file__).resolve().parents[1]
 LOCAL = ["127.0.0.1", "localhost"]
-PREVIEW_ROWS = 100
 
 # Some Windows PCs register .js as text/plain, and browsers then refuse to run it.
 mimetypes.add_type("text/javascript", ".js")
@@ -109,36 +109,34 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
         with runner.exclusive():
             node = (project.read_artifact("manifest.json").get("nodes") or {}).get(unique_id) or {}
             relation = node.get("relation_name")
-            path = project.warehouse()
-            if not relation or not path.is_file():
+            if not relation:
                 raise ProjectError("There is no table to preview yet. Run a build first.")
-            try:
-                # Opened for this one query, and closed before the lock is released.
-                with duckdb.connect(str(path), read_only=True) as connection:
-                    cursor = connection.execute(f"select * from {relation} limit {PREVIEW_ROWS + 1}")
-                    columns = [c[0] for c in cursor.description]
-                    rows = cursor.fetchall()
-            except duckdb.Error as exc:
-                raise ProjectError(f"The table couldn't be read: {exc}")
-        return {
-            "name": node["name"],
-            "columns": columns,
-            "rows": [[_cell(v) for v in row] for row in rows[:PREVIEW_ROWS]],
-            "truncated": len(rows) > PREVIEW_ROWS,
-        }
+            with opened(project) as connection:
+                try:
+                    return {"name": node["name"], **sample(connection, f"select * from {relation}")}
+                except duckdb.Error as exc:
+                    raise ProjectError(f"The table couldn't be read: {exc}")
+
+    @app.get("/api/sources")
+    def list_sources():
+        return models.sources(project)
+
+    @app.get("/api/sources/{unique_id}")
+    def source_columns(unique_id: str):
+        with runner.exclusive():
+            return models.columns(project, unique_id)
+
+    @app.post("/api/models/preview")
+    def preview_model(model: models.Model):
+        with runner.exclusive():
+            return models.preview(project, model)
+
+    @app.post("/api/models", status_code=201)
+    def create_model(model: models.Model):
+        with runner.exclusive():
+            return models.create(project, model)
 
     dist = WEBAPP / "frontend" / "dist"
     if dist.is_dir():
         app.mount("/", StaticFiles(directory=dist, html=True))
     return app
-
-
-def _cell(value):
-    """Keep what JSON and JavaScript hold exactly; show the rest as text."""
-    if value is None or isinstance(value, (bool, str)):
-        return value
-    if isinstance(value, int) and abs(value) <= 2**53:
-        return value
-    if isinstance(value, float) and math.isfinite(value):
-        return value
-    return str(value)

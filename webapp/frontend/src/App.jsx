@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, startBuild } from './api.js'
 import Seeds from './Seeds.jsx'
+import Builder from './Builder.jsx'
 import Results from './Results.jsx'
 
 export default function App() {
@@ -80,6 +81,8 @@ export default function App() {
           kept only in incremental tables will be lost.
         </p>
       </section>
+
+      <Builder disabled={running} />
 
       {run && run.state !== 'none' && <Results key={run.started_at} run={run} onRebuild={() => build(true)} />}
     </main>

@@ -104,16 +104,22 @@ function Preview({ table, onClose }) {
         <span className="muted">{table.truncated ? `First ${table.rows.length} rows` : `${table.rows.length} ${table.rows.length === 1 ? 'row' : 'rows'}`}</span>
         <button className="end" onClick={onClose}>Close</button>
       </div>
-      <div className="scroll">
-        <table>
-          <thead><tr>{table.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
-          <tbody>
-            {table.rows.map((row, i) => (
-              <tr key={i}>{row.map((v, j) => <td key={j} className={typeof v === 'number' ? 'number' : ''}>{v === null ? <em>blank</em> : String(v)}</td>)}</tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Rows table={table} />
+    </div>
+  )
+}
+
+export function Rows({ table }) {
+  return (
+    <div className="scroll">
+      <table>
+        <thead><tr>{table.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
+        <tbody>
+          {table.rows.map((row, i) => (
+            <tr key={i}>{row.map((v, j) => <td key={j} className={typeof v === 'number' ? 'number' : ''}>{v === null ? <em>blank</em> : String(v)}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }

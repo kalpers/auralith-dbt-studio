@@ -32,6 +32,8 @@ Tests (real dbt runs, in temporary folders):
   results and includes hidden or filtered rows. With several sheets, you pick one.
 - "Keep as text" writes `seeds/_<seed>_columns.yml`, which sets dbt's `column_types`. After each build the
   app compares those columns with the real table, because dbt doesn't change an existing one.
+- "New model" writes `models/<name>.sql`, plus `models/_<name>.yml` when checks are chosen. It never changes
+  an existing file.
 - Error wording lives in `backend/errors.py`. Unrecognised errors show dbt's own text.
 - `.studio/` holds the last result and, for each replaced seed, one earlier version for Undo.
 - There is no login. The server only listens on this computer and refuses other websites.

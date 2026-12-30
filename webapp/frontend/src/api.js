@@ -13,21 +13,18 @@ export async function api(path, options) {
   return body
 }
 
-export const startBuild = (fullRefresh) =>
-  api('/build', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ full_refresh: fullRefresh }),
-  })
+export const startBuild = (fullRefresh) => post('/build', { full_refresh: fullRefresh })
 
 export const swapSeed = (name) => api(`/seeds/${encodeURIComponent(name)}/swap`, { method: 'POST' })
 
-export const keepAsText = (name, columns) =>
-  api(`/seeds/${encodeURIComponent(name)}/text`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ columns }),
-  })
+const post = (path, body) =>
+  api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+export const keepAsText = (name, columns) => post(`/seeds/${encodeURIComponent(name)}/text`, { columns })
+
+export const previewModel = (model) => post('/models/preview', model)
+
+export const createModel = (model) => post('/models', model)
 
 export function uploadSeed(file, overwrite, sheet) {
   const form = new FormData()
