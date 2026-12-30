@@ -1,0 +1,10 @@
+sources:
+- name: sales
+  schema: sales
+  tables:
+  - name: calendar
+    columns:
+    - name: date
+      data_type: date
+    - name: is_weekend
+      data_type: boolean

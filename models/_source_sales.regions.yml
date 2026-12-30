@@ -1,0 +1,12 @@
+sources:
+- name: sales
+  schema: sales
+  tables:
+  - name: regions
+    columns:
+    - name: id
+      data_type: integer
+    - name: region
+      data_type: text
+    - name: country
+      data_type: text

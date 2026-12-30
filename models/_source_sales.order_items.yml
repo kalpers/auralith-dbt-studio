@@ -1,0 +1,18 @@
+sources:
+- name: sales
+  schema: sales
+  tables:
+  - name: order_items
+    columns:
+    - name: id
+      data_type: integer
+    - name: order_id
+      data_type: integer
+    - name: product_id
+      data_type: integer
+    - name: quantity
+      data_type: integer
+    - name: unit_price
+      data_type: numeric(10,2)
+    - name: discount
+      data_type: numeric(4,2)

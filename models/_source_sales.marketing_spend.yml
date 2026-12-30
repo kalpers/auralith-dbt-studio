@@ -1,0 +1,16 @@
+sources:
+- name: sales
+  schema: sales
+  tables:
+  - name: marketing_spend
+    columns:
+    - name: id
+      data_type: integer
+    - name: spend_date
+      data_type: date
+    - name: region_id
+      data_type: integer
+    - name: channel_id
+      data_type: integer
+    - name: amount
+      data_type: numeric(12,2)
