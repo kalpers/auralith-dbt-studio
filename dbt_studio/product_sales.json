@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "model": {
+    "source": "source.sales.order_items",
+    "name": "product_sales",
+    "columns": [
+      {
+        "source": "quantity",
+        "name": "total_quantity",
+        "table": "main",
+        "trim": false,
+        "case": "",
+        "not_null": false,
+        "unique": false,
+        "accepted": null,
+        "total": "sum",
+        "period": ""
+      },
+      {
+        "source": "category",
+        "name": "category",
+        "table": "join",
+        "trim": false,
+        "case": "",
+        "not_null": false,
+        "unique": false,
+        "accepted": null,
+        "total": "",
+        "period": ""
+      },
+      {
+        "source": "product",
+        "name": "product",
+        "table": "join",
+        "trim": false,
+        "case": "",
+        "not_null": false,
+        "unique": false,
+        "accepted": null,
+        "total": "",
+        "period": ""
+      }
+    ],
+    "join": {
+      "source": "source.sales.products",
+      "left": "product_id",
+      "right": "id",
+      "keep": "all"
+    },
+    "filters": [],
+    "summary": true,
+    "count_name": "row_count"
+  },
+  "files": {
+    "sql": "428fb5b108a3fcb578ce6b80f9fc5171acc6168217754e036ee1f71b28c59b42"
+  }
+}
