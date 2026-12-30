@@ -1,0 +1,74 @@
+# Creates a website that describes the models, and publishes it on GitHub Pages when main changes.
+# Anyone can read the site. It's made from empty Postgres tables, never from the production database.
+name: dbt docs
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dbt-docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: temporary
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      # This database exists only while the site is made.
+      DBT_POSTGRES_HOST: localhost
+      DBT_POSTGRES_DATABASE: postgres
+      DBT_POSTGRES_USER: postgres
+      DBT_ENV_SECRET_POSTGRES_PASSWORD: temporary
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false" # also stops the site from reporting its visitors to dbt Labs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install dbt Core
+        run: pip install -r deploy/requirements.txt
+      - name: Create empty versions of the project's Postgres tables
+        run: python deploy/empty_sources.py postgres
+      - name: Build the tables
+        run: dbt build --profiles-dir deploy --profile postgres
+      # dbt Core rather than dbt-oss, whose site can't list a model's columns.
+      - name: Create the site
+        run: |
+          dbt docs generate --static --profiles-dir deploy --profile postgres
+          mkdir site
+          cp target/static_index.html site/index.html
+      - name: Keep the site for publishing
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+  publish:
+    needs: docs
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

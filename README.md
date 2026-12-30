@@ -6,6 +6,9 @@ dbt Studio is a web page that runs on your own computer. You upload CSV or Excel
 choosing options, and download the results. Behind the page, [dbt](https://www.getdbt.com/) does the work and
 [DuckDB](https://duckdb.org/) stores the tables. It's made for people who know Excel or SQL.
 
+See [this project's tables and how they connect](https://kalpers.github.io/auralith-dbt-studio/). GitHub updates that page
+whenever `main` changes.
+
 ## What you can do
 
 - **Upload** CSV and Excel files. Problems such as a title above the table or a repeated column name are explained
