@@ -1,6 +1,6 @@
 """Create empty versions of the project's Postgres tables, for the checks on GitHub.
 
-    python deploy/empty_sources.py duckdb
+    python deploy/empty_sources.py duckdb [folder with profiles.yml]
     python deploy/empty_sources.py postgres
 
 GitHub can't see the real tables, so dbt runs on empty ones with the same columns. That
@@ -46,7 +46,7 @@ def quoted(name: str) -> str:
     return '"' + str(name).replace('"', '""') + '"'
 
 
-def main(kind: str, root: Path = ROOT):
+def main(kind: str, root: Path = ROOT, profiles: str = "."):
     wanted = list(statements(root, kind))
     if not wanted:
         return print("This project doesn't use any Postgres tables.")
@@ -54,7 +54,7 @@ def main(kind: str, root: Path = ROOT):
         import duckdb
 
         config = yaml.safe_load((root / "dbt_project.yml").read_text("utf-8"))
-        profile = yaml.safe_load((root / "profiles.yml").read_text("utf-8"))[config["profile"]]
+        profile = yaml.safe_load((root / profiles / "profiles.yml").read_text("utf-8"))[config["profile"]]
         path = root / profile["outputs"][profile["target"]]["path"]
         if path.exists():
             sys.exit(f"{path.name} already exists, so nothing was changed. This is only for a temporary database.")
@@ -80,6 +80,6 @@ def main(kind: str, root: Path = ROOT):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in (["duckdb"], ["postgres"]):
+    if sys.argv[1:] != ["postgres"] and not (sys.argv[1:2] == ["duckdb"] and len(sys.argv) <= 3):
         sys.exit(__doc__)
-    main(sys.argv[1])
+    main(sys.argv[1], profiles=sys.argv[2] if len(sys.argv) == 3 else ".")

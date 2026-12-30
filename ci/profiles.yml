@@ -1,0 +1,9 @@
+# Used only by the DuckDB check on GitHub (.github/workflows/dbt-check.yml):
+#   dbt build --profiles-dir ci
+# The database is a temporary file, so there are no passwords here.
+studio:
+  target: ci
+  outputs:
+    ci:
+      type: duckdb
+      path: ./ci.duckdb

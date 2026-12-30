@@ -1,0 +1,5 @@
+# The exact versions the DuckDB check on GitHub installs. Keep them the same as in .venv:
+#   .venv\Scripts\python.exe -m pip list
+dbt-oss==2.0.15
+duckdb==2.0.1
+PyYAML==6.0.5
