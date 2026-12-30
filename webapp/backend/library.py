@@ -31,7 +31,7 @@ def listing(project: Project) -> dict:
     for name, recipe in sorted(recipes.items()):
         found.append({
             "name": recipe["model"]["name"],
-            "source": recipe["model"]["source"].split(".")[-1],
+            "source": " and ".join(s.split(".")[-1] for s in _sources(recipe["model"])),
             "problem": _difference(project, recipe),
             "used_by": _users(parents, name),
             "other_version": _kept_kind(project, name),
@@ -42,8 +42,14 @@ def listing(project: Project) -> dict:
 
 
 def choices(project: Project, name: str) -> dict:
-    model = _editable(project, name)["model"]
-    return {**model, "source": models.current_id(project, model["source"])}
+    # Going through Model fills in choices that didn't exist when an older model was saved.
+    model = Model.model_validate(_editable(project, name)["model"]).model_dump(exclude={"editing"})
+    join = model.get("join")
+    return {
+        **model,
+        "source": models.current_id(project, model["source"]),
+        "join": {**join, "source": models.current_id(project, join["source"])} if join else None,
+    }
 
 
 def preview(project: Project, model: Model) -> dict:
@@ -122,6 +128,10 @@ def swap(project: Project, name: str) -> dict:
 def _paths(project: Project, name: str) -> dict[str, Path]:
     folder = project.root / (project.config.get("model-paths") or ["models"])[0]
     return {"sql": folder / f"{name}.sql", "yml": folder / f"_{name}.yml"}
+
+
+def _sources(model: dict) -> list[str]:
+    return [model["source"]] + ([model["join"]["source"]] if model.get("join") else [])
 
 
 def _recipe_file(project: Project, name: str) -> Path:
@@ -304,9 +314,9 @@ def _check_edit(project: Project, recipe: dict, model: Model):
             if user not in below:
                 below.add(user)
                 queue.append(user)
-    source = model.source.split(".")[-1]
-    if source.lower() in below:
-        raise ProjectError(f"“{name}” can't start from “{source}”, because that would make it depend on itself.")
+    for source in (s.split(".")[-1] for s in _sources(model.model_dump())):
+        if source.lower() in below:
+            raise ProjectError(f"“{name}” can't use “{source}”, because that would make it depend on itself.")
 
 
 def _drop(project: Project, name: str) -> bool:

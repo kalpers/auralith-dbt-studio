@@ -22,6 +22,7 @@ JINJA = re.compile(r"\{[{%#]|[}%#]\}")
 class Column(BaseModel):
     source: str
     name: str
+    table: Literal["main", "join"] = "main"
     trim: bool = False
     case: Literal["", "upper", "lower"] = ""
     not_null: bool = False
@@ -29,10 +30,19 @@ class Column(BaseModel):
     accepted: list[str] | None = None
 
 
+class Join(BaseModel):
+    """A second table, matched on one column from each."""
+    source: str
+    left: str
+    right: str
+    keep: Literal["all", "matching"] = "all"  # what happens to main rows without a match
+
+
 class Model(BaseModel):
     source: str
     name: str
     columns: list[Column]
+    join: Join | None = None
     editing: bool = False  # the name belongs to a model being changed
 
 
@@ -60,12 +70,20 @@ def columns(project: Project, source: str) -> list[dict]:
 
 
 def preview(project: Project, model: Model) -> dict:
-    node = _node(project, model.source)
+    nodes = _nodes(project, model)
     with opened(project) as connection:
-        _check(project, model, _describe(connection, node))
-        query = _select(model, node["relation_name"])
+        available = {table: _describe(connection, node) for table, node in nodes.items()}
+        _check(project, model, available)
+        cast = _needs_cast(model, available)
+        relations = {table: node["relation_name"] for table, node in nodes.items()}
+        query = _select(model, nodes, relations, cast)
         try:
-            return {"sql": _sql(model, node), **sample(connection, query), "checks": _run_checks(connection, query, model)}
+            return {
+                "sql": _sql(model, nodes, cast),
+                **sample(connection, query),
+                "checks": _run_checks(connection, query, model),
+                "join": _join_effect(connection, model, nodes, relations, cast) if model.join else None,
+            }
         except duckdb.Error as exc:
             found = explain(str(exc))
             raise ProjectError(f"{found['title']}. {found['explanation']}")
@@ -73,7 +91,12 @@ def preview(project: Project, model: Model) -> dict:
 
 def files(project: Project, model: Model) -> dict[str, str]:
     """The text of each file that makes up the model."""
-    texts = {"sql": _sql(model, _node(project, model.source))}
+    nodes = _nodes(project, model)
+    cast = False
+    if model.join:
+        with opened(project) as connection:
+            cast = _needs_cast(model, {table: _describe(connection, node) for table, node in nodes.items()})
+    texts = {"sql": _sql(model, nodes, cast)}
     tests = _tests(model)
     return {**texts, "yml": tests} if tests else texts
 
@@ -95,6 +118,15 @@ def _node(project: Project, unique_id: str) -> dict:
     return node
 
 
+def _nodes(project: Project, model: Model) -> dict[str, dict]:
+    nodes = {"main": _node(project, model.source)}
+    if model.join:
+        nodes["join"] = _node(project, model.join.source)
+        if nodes["join"]["unique_id"] == nodes["main"]["unique_id"]:
+            raise ProjectError("Choose two different tables to combine.")
+    return nodes
+
+
 def _describe(connection, node: dict) -> dict[str, str]:
     try:
         return {c[0]: c[1] for c in connection.execute(f"describe {node['relation_name']}").fetchall()}
@@ -102,16 +134,22 @@ def _describe(connection, node: dict) -> dict[str, str]:
         raise ProjectError(f"“{node['name']}” hasn't been built yet. Run a build first.")
 
 
-def _check(project: Project, model: Model, available: dict[str, str]):
+def _check(project: Project, model: Model, available: dict[str, dict[str, str]]):
     if not NAME.fullmatch(model.name) or RESERVED.fullmatch(model.name):
         raise ProjectError("Name the model using only letters, numbers and underscores, starting with a letter.")
     if not model.editing and model.name.lower() in project.model_names() | {p.stem.lower() for p in project.seed_files()}:
         raise ProjectError(f"Something is already called “{model.name}”. Choose another name.")
     if not model.columns:
         raise ProjectError("Keep at least one column.")
+    if model.join:
+        for table, key in (("main", model.join.left), ("join", model.join.right)):
+            if key not in available[table]:
+                raise ProjectError("Choose the column to match on in each table.")
+            if JINJA.search(key):
+                raise ProjectError(f"dbt can't use the column name “{key}”. Rename it in the source file.")
     seen = set()
     for column in model.columns:
-        if column.source not in available:
+        if column.source not in available.get(column.table, {}):
             raise ProjectError(f"The table no longer has a column called “{column.source}”. Choose the table again.")
         if JINJA.search(column.source):
             raise ProjectError(f"dbt can't use the column name “{column.source}”. Rename it in the source file.")
@@ -140,21 +178,60 @@ def _quote(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def _expression(column: Column) -> str:
-    text = _quote(column.source)
+def _expression(column: Column, prefix: str) -> str:
+    plain = prefix + _quote(column.source)
+    text = plain
     if column.trim:
         text = f"nullif(trim({text}), '')"  # only spaces means blank
     if column.case:
         text = f"{column.case}({text})"
-    return text if text == _quote(column.name) else f"{text} as {_quote(column.name)}"
+    return text if text == plain and column.source == column.name else f"{text} as {_quote(column.name)}"
 
 
-def _select(model: Model, relation: str) -> str:
-    return "select\n    " + ",\n    ".join(map(_expression, model.columns)) + f"\nfrom {relation}"
+def _needs_cast(model: Model, available: dict[str, dict[str, str]]) -> bool:
+    """Text is compared with text, so "abc" in one table can't stop the build."""
+    if not model.join:
+        return False
+    kinds = available["main"].get(model.join.left), available["join"].get(model.join.right)
+    return (kinds[0] == "VARCHAR") != (kinds[1] == "VARCHAR")
 
 
-def _sql(model: Model, node: dict) -> str:
-    return _select(model, "{{ ref('" + node["name"] + "') }}") + "\n"
+def _keys(model: Model, nodes: dict, cast: bool) -> tuple[str, str]:
+    keys = (f"{_quote(nodes['main']['name'])}.{_quote(model.join.left)}",
+            f"{_quote(nodes['join']['name'])}.{_quote(model.join.right)}")
+    return tuple(f"cast({key} as varchar)" for key in keys) if cast else keys
+
+
+def _select(model: Model, nodes: dict, relations: dict[str, str], cast: bool) -> str:
+    if not model.join:
+        return "select\n    " + ",\n    ".join(_expression(c, "") for c in model.columns) + f"\nfrom {relations['main']}"
+    names = {table: _quote(node["name"]) for table, node in nodes.items()}
+    left, right = _keys(model, nodes, cast)
+    return (
+        "select\n    " + ",\n    ".join(_expression(c, names[c.table] + ".") for c in model.columns)
+        + f"\nfrom {relations['main']} as {names['main']}"
+        + f"\n{'left' if model.join.keep == 'all' else 'inner'} join {relations['join']} as {names['join']}"
+        + f"\n    on {left} = {right}"
+    )
+
+
+def _sql(model: Model, nodes: dict, cast: bool) -> str:
+    return _select(model, nodes, {t: "{{ ref('" + n["name"] + "') }}" for t, n in nodes.items()}, cast) + "\n"
+
+
+def _join_effect(connection, model: Model, nodes: dict, relations: dict[str, str], cast: bool) -> dict:
+    """How many main rows the join drops, leaves blank or repeats."""
+    left, right = _keys(model, nodes, cast)
+    main, other = (f"{relations[t]} as {_quote(nodes[t]['name'])}" for t in ("main", "join"))
+    rows, unmatched, repeated, extra = connection.execute(f"""
+        with matches as (select {right} as match_key, count(*) as n from {other} group by 1)
+        select count(*), count(*) filter (n is null), count(*) filter (n > 1), coalesce(sum(n - 1) filter (n > 1), 0)
+        from {main} left join matches on {left} = matches.match_key""").fetchone()
+    return {
+        "main": nodes["main"]["name"], "other": nodes["join"]["name"], "keep": model.join.keep, "rows": rows,
+        "unmatched": unmatched, "repeated": repeated, "extra": int(extra),
+        "result": rows + int(extra) - (unmatched if model.join.keep == "matching" else 0),
+    }
 
 
 def _allowed(column: Column) -> list[str]:

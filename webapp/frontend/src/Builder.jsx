@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import { api, createModel, deleteModel, previewModel, swapModel, updateModel } from './api.js'
 import ModelList from './ModelList.jsx'
 import { Rows } from './Results.jsx'
@@ -16,6 +16,7 @@ export default function Builder({ disabled }) {
   const [source, setSource] = useState('')
   const [name, setName] = useState('')
   const [columns, setColumns] = useState([])
+  const [join, setJoin] = useState(null) // { source, left, right, keep }
   const [preview, setPreview] = useState(null)
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -51,20 +52,22 @@ export default function Builder({ disabled }) {
 
   const edit = (model) => attempt(async () => {
     const [found, choices] = await Promise.all([api('/sources'), api(`/models/${encodeURIComponent(model.name)}`)])
-    const available = await api(`/sources/${encodeURIComponent(choices.source)}`)
-    const earlier = new Map(choices.columns.map((c) => [c.source, c]))
-    choose(choices.source, available.map((c) => {
-      const before = earlier.get(c.source)
-      earlier.delete(c.source)
+    const saved = new Map(choices.columns.map((c) => [`${c.table} ${c.source}`, c]))
+    const restore = async (id, table) => (await load(id, table)).map((c) => {
+      const before = saved.get(`${table} ${c.source}`)
+      saved.delete(`${table} ${c.source}`)
       return before
-        ? { ...BLANK, ...c, ...before, accepted: before.accepted !== null, values: (before.accepted ?? []).join('\n') }
-        : { ...BLANK, ...c, keep: false }
-    }))
+        ? { ...c, ...before, accepted: before.accepted !== null, values: (before.accepted ?? []).join('\n') }
+        : { ...c, keep: false }
+    })
+    const main = await restore(choices.source, 'main')
+    const other = choices.join ? await restore(choices.join.source, 'join') : []
+    choose(choices.source, [...main, ...other], choices.join)
     setName(choices.name)
     setEditing(model)
     setTables(found.filter((t) => t.name !== model.name))
-    if (earlier.size) {
-      setMessage({ kind: 'warn', text: `No longer in the table, so left out: ${[...earlier.keys()].join(', ')}.` })
+    if (saved.size) {
+      setMessage({ kind: 'warn', text: `No longer in the table, so left out: ${[...saved.values()].map((c) => c.source).join(', ')}.` })
     }
   })
 
@@ -81,18 +84,45 @@ export default function Builder({ disabled }) {
     loadSaved()
   })
 
-  function choose(id, found = []) {
+  function choose(id, found = [], joined = null) {
     setSource(id)
     setColumns(found)
+    setJoin(joined)
     setPreview(null)
   }
+
+  const load = async (id, table) =>
+    (await api(`/sources/${encodeURIComponent(id)}`)).map((c) => ({ ...BLANK, ...c, table }))
+
+  const combine = (id) => attempt(async () => {
+    const main = columns.filter((c) => c.table === 'main')
+    setPreview(null)
+    setJoin(null)
+    setColumns(main)
+    if (!id) return
+    const other = tableName(id)
+    const found = await load(id, 'join')
+    const { left, right } = guessMatch(main, found, other)
+    const taken = new Set(main.map((c) => c.name.toLowerCase()))
+    setJoin({ source: id, left, right, keep: 'all' })
+    setColumns([...main, ...found.map((c) => {
+      const base = taken.has(c.name.toLowerCase()) ? `${other.toLowerCase()}_${c.name}` : c.name
+      let unique = base
+      for (let n = 2; taken.has(unique.toLowerCase()); n++) unique = `${base}_${n}`
+      taken.add(unique.toLowerCase())
+      // The matching column would only repeat the one in the first table.
+      return { ...c, name: unique, keep: c.source !== right }
+    })])
+  })
+
+  const tableName = (id) => tables.find((t) => t.id === id)?.name ?? ''
+  const changeJoin = (values) => { setJoin({ ...join, ...values }); setPreview(null) }
 
   const pick = (id) => attempt(async () => {
     choose('')
     if (!id) return
-    const found = await api(`/sources/${encodeURIComponent(id)}`)
-    choose(id, found.map((c) => ({ ...BLANK, ...c })))
-    if (!editing) setName(`${tables.find((t) => t.id === id).name.replace(/^stg_/i, '')}_clean`)
+    choose(id, await load(id, 'main'))
+    if (!editing) setName(`${tableName(id).replace(/^stg_/i, '')}_clean`)
   })
 
   // Any change makes the preview out of date, and only a previewed model can be saved.
@@ -104,9 +134,10 @@ export default function Builder({ disabled }) {
   const model = () => ({
     source,
     editing: editing !== null,
+    join,
     name: name.trim(),
     columns: columns.filter((c) => c.keep).map((c) => ({
-      source: c.source, name: c.name.trim(), trim: c.trim, case: c.case, not_null: c.not_null, unique: c.unique,
+      table: c.table, source: c.source, name: c.name.trim(), trim: c.trim, case: c.case, not_null: c.not_null, unique: c.unique,
       accepted: c.accepted ? c.values.split('\n') : null,
     })),
   })
@@ -124,7 +155,7 @@ export default function Builder({ disabled }) {
     return (
       <section>
         <h2>Models</h2>
-        <p className="muted">Make a tidied copy of a table: pick columns, clean them up and add checks.</p>
+        <p className="muted">Make a tidied copy of a table, or combine two: pick columns, clean them up and add checks.</p>
         {saved && <ModelList saved={saved} disabled={blocked} onEdit={edit} onDelete={remove} onSwap={swap} />}
         <button disabled={blocked} onClick={open}>New model</button>
         {note}
@@ -155,7 +186,44 @@ export default function Builder({ disabled }) {
                 <input type="text" value={name} onChange={(e) => { setName(e.target.value); setPreview(null) }} />
               </label>
             )}
-            {columns.map((c, i) => <ColumnChoices key={c.source} column={c} onChange={(values) => change(i, values)} />)}
+            <label className="field">
+              Combine with
+              <select value={join?.source ?? ''} onChange={(e) => combine(e.target.value)}>
+                <option value="">No other table</option>
+                {tables.filter((t) => t.id !== source).map((t) => <option key={t.id} value={t.id}>{t.name} ({t.type})</option>)}
+              </select>
+            </label>
+            {join && (
+              <>
+                <p className="muted">Choose the column that holds the same thing in both tables, such as a customer number.</p>
+                <div className="row">
+                  {[['left', 'main', source], ['right', 'join', join.source]].map(([side, table, id]) => (
+                    <label key={side}>
+                      {side === 'left' ? 'Match' : 'with'} {tableName(id)}{' '}
+                      <select value={join[side]} onChange={(e) => changeJoin({ [side]: e.target.value })}>
+                        <option value="">Choose a column</option>
+                        {columns.filter((c) => c.table === table).map((c) => <option key={c.source}>{c.source}</option>)}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+                <label className="field">
+                  Rows in {tableName(source)} without a match
+                  <select value={join.keep} onChange={(e) => changeJoin({ keep: e.target.value })}>
+                    <option value="all">Keep them, with blanks</option>
+                    <option value="matching">Leave them out</option>
+                  </select>
+                </label>
+              </>
+            )}
+            {columns.map((c, i) => (
+              <Fragment key={`${c.table} ${c.source}`}>
+                {join && (i === 0 || columns[i - 1].table !== c.table) && (
+                  <h3 className="table-name">From {tableName(c.table === 'main' ? source : join.source)}</h3>
+                )}
+                <ColumnChoices column={c} label={c.table === 'main' ? c.source : `${tableName(join.source)} ${c.source}`} onChange={(values) => change(i, values)} />
+              </Fragment>
+            ))}
           </>
         )}
 
@@ -171,6 +239,7 @@ export default function Builder({ disabled }) {
       {preview && (
         <div className="preview">
           <h3>Preview</h3>
+          {preview.join && <JoinEffect join={preview.join} />}
           {preview.checks.map((c) => (
             <p key={`${c.column} ${c.check}`} className={c.failures ? 'warn' : 'good'}>
               {c.column}, {CHECKS[c.check].toLowerCase()}: {c.failures ? FAILURES[c.check](c.failures) : 'passes'}
@@ -188,14 +257,48 @@ export default function Builder({ disabled }) {
   )
 }
 
-function ColumnChoices({ column: c, onChange }) {
+// Suggest only an obvious match: the same name, or customer_id with the id of customers.
+function guessMatch(main, other, name) {
+  const same = main.find((m) => m.name !== 'id' && other.some((o) => o.name === m.name))
+  if (same) return { left: same.source, right: other.find((o) => o.name === same.name).source }
+  const id = other.find((o) => o.name === 'id')
+  const table = name.toLowerCase()
+  const link = id && main.find((m) => /._id$/.test(m.name) && new RegExp(`(^|_)${m.name.slice(0, -3)}(s|es)?(_|$)`).test(table))
+  return link ? { left: link.source, right: id.source } : { left: '', right: '' }
+}
+
+function JoinEffect({ join: j }) {
+  const rows = (n, one = 'row', many = 'rows') => `${n.toLocaleString()} ${n === 1 ? one : many}`
+  return (
+    <>
+      <p>{j.main} has {rows(j.rows)}. The result has {rows(j.result)}.</p>
+      {j.rows > 0 && j.unmatched === j.rows && (
+        <p className="warn">Nothing matches. Check that you chose the right column in each table.</p>
+      )}
+      {j.unmatched > 0 && j.unmatched < j.rows && (
+        <p className="warn">
+          {rows(j.unmatched, 'row has', 'rows have')} no match in {j.other}, so {j.keep === 'all' ? 'its columns are blank there' : 'they’re left out'}.
+        </p>
+      )}
+      {j.repeated > 0 && (
+        <p className="warn">
+          {rows(j.repeated, 'row matches', 'rows match')} more than one row in {j.other}, which adds {rows(j.extra, 'extra row', 'extra rows')}.
+          Totals would count the repeated rows more than once.
+        </p>
+      )}
+      {!j.unmatched && !j.repeated && <p className="good">Every row matches exactly once.</p>}
+    </>
+  )
+}
+
+function ColumnChoices({ column: c, label, onChange }) {
   const tick = (key, label) => (
     <label key={key}>
       <input type="checkbox" checked={c[key]} onChange={(e) => onChange({ [key]: e.target.checked })} /> {label}
     </label>
   )
   return (
-    <div className="item" role="group" aria-label={c.source}>
+    <div className="item" role="group" aria-label={label}>
       <div className="row">
         <label>
           <input type="checkbox" checked={c.keep} onChange={(e) => onChange({ keep: e.target.checked })} /> <strong>{c.source}</strong>

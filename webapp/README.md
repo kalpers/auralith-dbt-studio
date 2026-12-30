@@ -35,6 +35,8 @@ Tests (real dbt runs, in temporary folders):
 - "New model" writes `models/<name>.sql`, plus `models/_<name>.yml` when checks are chosen. It never changes
   a file it didn't write. The choices behind each one are kept in `dbt_studio/`, which belongs in Git. A model
   edited by hand can no longer be changed from the page.
+- A model can combine two tables, matched on one column from each. The preview counts rows that are dropped, left
+  blank or repeated.
 - Error wording lives in `backend/errors.py`. Unrecognised errors show dbt's own text.
 - `.studio/` holds the last result and one earlier version of each changed seed or model, for Undo.
 - There is no login. The server only listens on this computer and refuses other websites.
