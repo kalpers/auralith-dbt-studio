@@ -26,6 +26,8 @@ The Postgres tests need a throwaway server, and are skipped without one:
     docker run -d --rm --name studio-test -e POSTGRES_PASSWORD=temporary -p 127.0.0.1:55432:5432 postgres:17-alpine
     $env:DBT_STUDIO_TEST_POSTGRES = "postgresql://postgres:temporary@127.0.0.1:55432/postgres"
 
+Tests of building in Postgres also need dbt Core, which the page can install.
+
 ## How it works
 
 - dbt always runs as a separate process, one build at a time.
@@ -52,6 +54,9 @@ The Postgres tests need a throwaway server, and are skipped without one:
   password store (`keyring`). What was copied, and when, is in `.studio/copies.json`.
 - Column types without an equal in DuckDB, such as enums, `uuid` and `jsonb`, are read as text. `numeric` without a size
   becomes a floating-point number in the copy.
+- "Build in Postgres" runs dbt Core, because `dbt-oss` can't write to Postgres yet. It's installed in `.venv-postgres`,
+  with the versions in `deploy/requirements.txt`. dbt's files for it are in `.studio/postgres`. Before each build, the
+  login is refused if it's an administrator, or if the schema holds tables someone else made.
 - Error wording lives in `backend/errors.py`. Unrecognised errors show dbt's own text.
 - `.studio/` holds the last result and one earlier version of each changed or deleted seed or model, for Undo.
   Delete `.studio/deleted/` to remove deleted seeds from this computer for good.

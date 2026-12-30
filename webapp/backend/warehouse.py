@@ -56,8 +56,10 @@ def round_float(value: float) -> float:
 def sample(connection, sql: str, order: str = "") -> dict:
     order = f"order by {order} " if order else ""
     cursor = connection.execute(f"select * from ({readable(connection, sql)}\n) {order}limit {PREVIEW_ROWS + 1}")
-    columns = [c[0] for c in cursor.description]
-    rows = cursor.fetchall()
+    return cells([c[0] for c in cursor.description], cursor.fetchall())
+
+
+def cells(columns: list[str], rows: list) -> dict:
     return {
         "columns": columns,
         "rows": [[_cell(v) for v in row] for row in rows[:PREVIEW_ROWS]],

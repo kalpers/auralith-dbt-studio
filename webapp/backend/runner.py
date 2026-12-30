@@ -25,14 +25,19 @@ class Busy(Exception):
 
 
 class Runner:
-    def __init__(self, project: Project, dbt: Path):
+    saved_as = "last_build.json"
+
+    def __init__(self, project: Project, dbt: Path, other: "Runner | None" = None):
         self.project = project
         self.dbt = Path(dbt)
         # Held for a whole build, and for each upload or preview. It guarantees that
         # this app never has the DuckDB file open while dbt runs: on Windows even a
         # read-only connection makes dbt fail.
-        self.lock = threading.Lock()
-        self.saved = project.private / "last_build.json"
+        # Builds in Postgres share it, so files don't change under them either.
+        self.lock = other.lock if other else threading.Lock()
+        self.group = other.group if other else []
+        self.group.append(self)
+        self.saved = project.private / self.saved_as
         self.current: dict | None = self._load()
 
     def _load(self) -> dict | None:
@@ -72,8 +77,12 @@ class Runner:
             raise
         return self.current
 
+    @property
+    def building(self) -> bool:
+        return any((r.current or {}).get("state") == "running" for r in self.group)
+
     def _acquire(self):
-        if (self.current or {}).get("state") == "running" or not self.lock.acquire(timeout=10):
+        if self.building or not self.lock.acquire(timeout=10):
             raise Busy()
 
     def _work(self, run: dict):
@@ -93,15 +102,14 @@ class Runner:
 
     def _build(self, full_refresh: bool) -> dict:
         root = str(self.project.root)
-        command = [str(self.dbt), "build", "--project-dir", root, "--profiles-dir", root,
-                   "--target-path", str(self.project.target)]
+        command, settings = self._command()
         if full_refresh:
             command.append("--full-refresh")
         before = _invocation(self.project.read_artifact("run_results.json"))
         done = subprocess.run(
             command, cwd=root, stdin=subprocess.DEVNULL, capture_output=True,
             text=True, encoding="utf-8", errors="replace",
-            env={**os.environ, "NO_COLOR": "1"},
+            env={**os.environ, "NO_COLOR": "1", **settings},
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         artifact = self.project.read_artifact("run_results.json")
@@ -110,10 +118,18 @@ class Runner:
             artifact = {}
         manifest = self.project.read_artifact("manifest.json")
         summary = summarise(done.returncode, done.stdout, done.stderr, artifact, manifest)
-        # dbt has finished and the lock is still held, so opening DuckDB is safe here.
-        check_built_seeds(self.project, summary["results"], manifest)
+        self._finish(summary, manifest)
         summary["results"].sort(key=_order)
         return summary
+
+    def _command(self) -> tuple[list[str], dict[str, str]]:
+        """What to run, and extra environment variables for it."""
+        root = str(self.project.root)
+        return [str(self.dbt), "build", "--project-dir", root, "--profiles-dir", root, "--target-path", str(self.project.target)], {}
+
+    def _finish(self, summary: dict, manifest: dict):
+        # dbt has finished and the lock is still held, so opening DuckDB is safe here.
+        check_built_seeds(self.project, summary["results"], manifest)
 
 
 class _Exclusive:
@@ -194,7 +210,10 @@ def summarise(code: int, stdout: str, stderr: str, artifact: dict, manifest: dic
         entry = explain(block["text"])
         entry.update(level=block["level"], file=block["file"], line=block["line"])
         problems.append(entry)
-    if code != 0 and not problems and not failed:
+    stopped = re.search(r"Encountered an error:\s*(.+)", ANSI.sub("", stdout), re.S)  # how dbt Core says it
+    if code != 0 and not problems and not failed and stopped:
+        problems.append({**explain(stopped[1]), "level": "error", "file": None, "line": None})
+    elif code != 0 and not problems and not failed:
         problems.append({**problem(
             "dbt stopped without saying why", f"It ended with exit code {code}.",
             "The full output is below.", (stderr or stdout)[-4000:]),

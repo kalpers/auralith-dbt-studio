@@ -8,6 +8,7 @@ import duckdb
 from .errors import plain_name
 from .project import Project, ProjectError
 from .query import quote
+from .warehouse import PREVIEW_ROWS as PREVIEWED
 from .warehouse import opened, sample
 
 # The column in dbt's compiled SQL that holds the failing value.
@@ -15,6 +16,19 @@ VALUE = {"unique": "unique_field", "accepted_values": "value_field", "relationsh
 
 
 def failing_rows(project: Project, test_id: str) -> dict:
+    name, column, attempts = queries(project, test_id)
+    with opened(project) as connection:
+        for sql, order, whole in attempts:
+            try:
+                total = connection.execute(f"select count(*) from ({sql}\n)").fetchone()[0]
+                return {"name": name, "column": column if whole else None, "total": total, **sample(connection, sql, order)}
+            except duckdb.Error as exc:
+                problem = exc  # an unusual column or setting: fall back to what dbt itself selects
+    raise ProjectError(f"The rows couldn't be read. Run a build, then try again. ({problem})")
+
+
+def queries(project: Project, test_id: str) -> tuple[str, str, list[tuple[str, str, bool]]]:
+    """The table's name, the column, and what to try in turn: (SQL, order, whether it gives whole rows)."""
     nodes = project.read_artifact("manifest.json").get("nodes") or {}
     test = nodes.get(test_id) or {}
     compiled = (test.get("compiled_code") or "").strip().rstrip(";")
@@ -23,15 +37,8 @@ def failing_rows(project: Project, test_id: str) -> dict:
     table = nodes.get(test.get("attached_node")) or {}
     column = plain_name(test.get("column_name") or "")
     whole_rows = _whole_rows(test, table, column, compiled)
-    with opened(project) as connection:
-        for sql, order in ([(whole_rows, quote(column))] if whole_rows else []) + [(compiled, "")]:
-            try:
-                total = connection.execute(f"select count(*) from ({sql}\n)").fetchone()[0]
-                return {"name": table.get("name") or test["name"], "column": column if sql == whole_rows else None,
-                        "total": total, **sample(connection, sql, order)}
-            except duckdb.Error as exc:
-                problem = exc  # an unusual column or setting: fall back to what dbt itself selects
-    raise ProjectError(f"The rows couldn't be read. Run a build, then try again. ({problem})")
+    attempts = ([(whole_rows, quote(column), True)] if whole_rows else []) + [(compiled, "", False)]
+    return table.get("name") or test["name"], column, attempts
 
 
 def _whole_rows(test: dict, table: dict, column: str, compiled: str) -> str | None:
@@ -42,5 +49,5 @@ def _whole_rows(test: dict, table: dict, column: str, compiled: str) -> str | No
     where = (test.get("config") or {}).get("where")
     rows = f"select * from {table['relation_name']}" + (f" where {where}" if where else "")
     if kind == "not_null":
-        return f"select * from ({rows}\n) where {quote(column)} is null"
-    return f"select * from ({rows}\n) where {quote(column)} in (select {VALUE[kind]} from ({compiled}\n))"
+        return f"select * from ({rows}\n) as checked where {quote(column)} is null"
+    return f"select * from ({rows}\n) as checked where {quote(column)} in (select {VALUE[kind]} from ({compiled}\n) as failed)"

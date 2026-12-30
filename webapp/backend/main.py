@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import latest, library, models, postgres, publish, seed_bin, sources
+from . import latest, library, models, postgres, postgres_build, publish, seed_bin, sources
 from .columns import keep_as_text
 from .download import TYPES, chunks, table_file
 from .excel import ChooseSheet
@@ -65,8 +65,10 @@ def default_dbt() -> Path:
 def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
     project = Project(root or os.environ.get("DBT_STUDIO_PROJECT") or WEBAPP.parent)
     runner = Runner(project, dbt or default_dbt())
+    in_postgres = postgres_build.PostgresRunner(project, runner)
     app = FastAPI(title="dbt Studio")
     app.state.runner = runner
+    app.state.in_postgres = in_postgres
     # There is no login, so only this computer's own pages may use the API.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL)
 
@@ -105,6 +107,7 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
             ],
             "deleted_seeds": seed_bin.deleted(project),
             "postgres": postgres.connection(project),
+            "postgres_build": postgres_build.status(project),
             "database_tables": sources.listing(project, users),
         }
 
@@ -120,6 +123,27 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
     @app.get("/api/postgres/tables")
     def postgres_tables():
         return postgres.available(project)
+
+    @app.post("/api/postgres-build/setup")
+    def set_up_postgres_build(wanted: postgres_build.Setup):
+        return postgres_build.set_up(project, wanted)
+
+    @app.post("/api/postgres-build/install")
+    def install_core():
+        postgres_build.install()
+        return postgres_build.status(project)
+
+    @app.post("/api/postgres-build", status_code=202)
+    def build_in_postgres(options: BuildOptions):
+        return in_postgres.start(options.full_refresh)
+
+    @app.get("/api/postgres-build")
+    def latest_postgres_build():
+        return in_postgres.current or {"state": "none"}
+
+    @app.get("/api/postgres-build/failures/{test_id}")
+    def postgres_failures(test_id: str):
+        return in_postgres.failing_rows(test_id)
 
     @app.post("/api/tables", status_code=201)
     def add_table(table: TableCopy):
@@ -244,7 +268,7 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
     @app.post("/api/publish", status_code=201)
     def publish_changes(body: Publication):
         # Only a build is a problem here: it can't change these files, but it's still judging them.
-        if (runner.current or {}).get("state") == "running":
+        if runner.building:
             raise Busy
         return publish.publish(project, body.title, body.items, body.version, body.name, body.email)
 

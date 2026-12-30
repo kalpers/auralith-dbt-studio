@@ -89,9 +89,20 @@ The original workbooks are in `sample_files`. Upload the ones in `Broken on purp
 | A table or file is in use | Close it in Excel or any other program, then try again. |
 | Setup fails | Read the message, then double-click the start file again. Details are in `.studio\setup.log`. |
 
-## Put it into production
+## Build in Postgres from your computer
 
-Once your project works on your computer, GitHub can build it on a shared Postgres database. Each change is tested when
+Use this to put your finished tables in the Postgres database you're connected to, for reports and other people.
+
+1. Under **Build in Postgres**, click **Set up**. Enter a schema for the finished tables and a login that can only
+   change that schema. **No login yet?** shows what to ask for.
+2. Click **Install dbt Core** the first time. It takes about 420 MB.
+3. After your work is merged on GitHub and you've clicked **Get latest**, click **Build in Postgres**.
+
+If something here isn't merged yet, the page tells you before it builds.
+
+## Put it into production with GitHub
+
+GitHub can also build on Postgres, if the database can be reached over the internet. Each change is tested when
 you open a pull request, and built in production when it's merged. This is off until you add your connection details:
 see [deploy/README.md](deploy/README.md).
 
@@ -120,6 +131,7 @@ see [deploy/README.md](deploy/README.md).
 | `deploy` | How to run the project in production, and its Postgres settings |
 | `webapp` | The app itself |
 | `dbt_project.yml`, `profiles.yml` | dbt's settings |
+| `.venv`, `.venv-postgres` | Installed software. You can delete these, and they'll be installed again. |
 | `warehouse.duckdb` | The finished tables, created by the first build and not stored in Git |
 
 To change the page's title, edit `dbt_studio\title.txt`.

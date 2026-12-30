@@ -3,12 +3,12 @@ import { api, downloadTable, keepAsText } from './api.js'
 
 const LABELS = { success: 'Built', pass: 'Passed', error: 'Failed', warn: 'Warning', skipped: 'Skipped' }
 
-export default function Results({ run, onRebuild }) {
+export default function Results({ run, onRebuild, title = 'Results', failures = '/failures/' }) {
   const [preview, setPreview] = useState(null)
   const [previewError, setPreviewError] = useState('')
 
   if (run.state === 'running') {
-    return <section aria-live="polite"><h2>Results</h2><p>dbt is running…</p></section>
+    return <section aria-live="polite"><h2>{title}</h2><p>dbt is running…</p></section>
   }
 
   async function show(id) {
@@ -25,7 +25,7 @@ export default function Results({ run, onRebuild }) {
   const outcome = describe(run)
   return (
     <section aria-live="polite">
-      <h2>Results</h2>
+      <h2>{title}</h2>
       <p className={`notice ${outcome.kind}`}>{outcome.text} in {run.seconds} s{counts(run.results)}.</p>
       <p className="muted">Started {new Date(run.started_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</p>
 
@@ -45,7 +45,7 @@ export default function Results({ run, onRebuild }) {
             {r.can_preview && <button className="end" onClick={() => show(r.id)}>View rows</button>}
           </div>
           {r.problem && <Problem problem={r.problem} seed={r.name} onRebuild={canRebuild && onRebuild} />}
-          {r.can_show && <FailingRows id={r.id} />}
+          {r.can_show && <FailingRows path={failures + encodeURIComponent(r.id)} />}
           {r.status === 'skipped' && (
             <p className="muted">
               {r.blocked_by?.length ? `Not built because ${r.blocked_by.join(' and ')} failed.`
@@ -78,14 +78,14 @@ function describe(run) {
   }
 }
 
-function FailingRows({ id }) {
+function FailingRows({ path }) {
   const [table, setTable] = useState(null)
   const [error, setError] = useState('')
 
   async function show() {
     setError('')
     try {
-      setTable(await api(`/failures/${encodeURIComponent(id)}`))
+      setTable(await api(path))
     } catch (e) {
       setError(e.message)
     }

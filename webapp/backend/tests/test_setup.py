@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from webapp.backend import postgres_build
 from webapp.backend.main import create_app
 
 SETUP = Path(__file__).resolve().parents[2] / "setup.py"
@@ -65,7 +66,7 @@ def test_first_start_then_nothing_to_do(setup, monkeypatch, capsys):
     setup.main()
     assert setup.steps == ALL
     assert (setup.PROJECT / "dbt_project.yml").read_text() == 'name: cafe_shop_2026\nversion: "1.0"\nprofile: cafe_shop_2026\n'
-    assert TestClient(create_app(setup.PROJECT), base_url="http://127.0.0.1").get("/api/project").json() == {"title": "Café Shop 2026", "seeds": [], "deleted_seeds": [], "postgres": None, "database_tables": []}
+    assert TestClient(create_app(setup.PROJECT), base_url="http://127.0.0.1").get("/api/project").json() == {"title": "Café Shop 2026", "seeds": [], "deleted_seeds": [], "postgres": None, "database_tables": [], "postgres_build": {"target": None, "installed": postgres_build.installed()}}
     capsys.readouterr()
     setup.steps.clear()
     reply(monkeypatch)

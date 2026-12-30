@@ -1,5 +1,7 @@
 # Run the project in production
 
+For a database that only your own computer can reach, use **Build in Postgres** on the page instead.
+
 GitHub can build this project on your own Postgres database with dbt Core.
 
 - **When you open a pull request**, GitHub builds the project in temporary databases. It never uses your passwords.

@@ -23,5 +23,5 @@ Later: setup wizard, model builder with test checkboxes, lineage view, Excel imp
 - Call dbt through the command line and read its output files. Don't import dbt Python internals.
 - Don't hold the DuckDB file open while dbt runs: only one process can write to it.
 - The built-in DuckDB adapter may not support Python models, plugins, external file output or extension loading. Verify before relying on any of these.
-- Stick to `dbt-oss`; don't switch to the proprietary `dbt` package.
+- Stick to `dbt-oss`; don't switch to the proprietary `dbt` package. Use dbt Core (open source) only to build on Postgres, which `dbt-oss` can't write to yet. It has its own folder, `.venv-postgres`.
 - Plan first, then build.

@@ -47,6 +47,12 @@ export const refreshTable = (name, rows) => post(`/tables/${encodeURIComponent(n
 
 export const removeTable = (name) => post(`/tables/${encodeURIComponent(name)}/delete`)
 
+export const setUpPostgresBuild = (target) => post('/postgres-build/setup', target)
+
+export const installCore = () => api('/postgres-build/install', { method: 'POST' })
+
+export const startPostgresBuild = (fullRefresh) => post('/postgres-build', { full_refresh: fullRefresh })
+
 export const previewModel = (model) => post('/models/preview', model)
 
 export const getLatest = () => api('/latest', { method: 'POST' })

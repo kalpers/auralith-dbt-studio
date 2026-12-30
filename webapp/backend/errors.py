@@ -98,6 +98,29 @@ RULES = [
         "If it should come from a CSV, upload the file with exactly that name. If it's a table from Postgres, click "
         "“Get copy” under “Database tables”.",
         sql="For another model or seed, use {{ ref('name') }} so dbt builds it first.")),
+    # The next few are from Postgres.
+    (r"column \"(.+?)\" of relation \"(.+?)\" does not exist", lambda m, raw: problem(
+        "The columns in this CSV have changed", f"The table “{m[2]}” in Postgres has no column called “{m[1]}”, but the file does. "
+        "A normal build reloads the rows but keeps the old columns.",
+        "If the new columns are right, use “Rebuild from scratch”. If not, fix the CSV and upload it again.", action=REBUILD)),
+    (r"relation \"(.+?)\" does not exist", lambda m, raw: problem(
+        f"The table “{m[1]}” doesn't exist in Postgres", "The project reads from a table that isn't in that database.",
+        "Check that the table is still there and that its name hasn't changed.",
+        sql="For another model or seed, use {{ ref('name') }} so dbt builds it first.")),
+    (r"column (?:\"(.+?)\"|(\S+)) does not exist", lambda m, raw: problem(
+        f"There is no column called “{m[1] or m[2]}” in Postgres", "The project asks for a column that its source table doesn't have.",
+        "If the table has changed in Postgres, click “Refresh copy” under “Database tables”, then correct the models that use it.",
+        sql="Postgres treats capitals as part of a name, so check those too.")),
+    (r"permission denied for \w+ (\S+)", lambda m, raw: problem(
+        f"The login isn't allowed to use “{m[1]}”", "Postgres refused, so nothing was changed there.",
+        "Ask whoever runs the database for access.")),
+    (r"invalid input syntax for type (\w+): \"(.*?)\"", lambda m, raw: problem(
+        f"“{m[2]}” can't be turned into {_type(m[1], one=True)}", f"A column should hold {_type(m[1])}, but at least one value isn't one.",
+        "Find that value in your data and correct it, then build again.")),
+    (r"(?:function|type) .+? does not exist|operator does not exist", lambda m, raw: problem(
+        "This SQL doesn't work on Postgres", "It uses something that Postgres doesn't have, although it may work on this computer.",
+        "This is in the project's SQL, not your data. Ask whoever wrote it.",
+        sql="Use functions and types that both DuckDB and Postgres have.")),
     (r"No function matches the given name and argument types '(.+?)'", lambda m, raw: problem(
         "A column holds the wrong kind of value",
         f"A calculation, {m[1]}, doesn't work with that kind of value.",
@@ -105,11 +128,11 @@ RULES = [
         "Correct it, then upload the file again.",
         sql="If the CSV is right, convert the value first, for example cast(column as varchar).")),
     (r"syntax error at or near \"(.+?)\"", lambda m, raw: problem(
-        f"There is a SQL mistake near “{m[1]}”", "DuckDB couldn't understand the SQL at that point.",
+        f"There is a SQL mistake near “{m[1]}”", "The database couldn't understand the SQL at that point.",
         "This is in the project's SQL, not your CSV. Undo the last change to that file, or ask whoever wrote it.",
         sql="Look there, and just before it, for a typo, a missing comma or an unclosed bracket.")),
     (r"syntax error at end of input", lambda m, raw: problem(
-        "The SQL ends too early", "DuckDB reached the end while expecting more.",
+        "The SQL ends too early", "The database reached the end while expecting more.",
         "This is in the project's SQL, not your CSV. Undo the last change to that file, or ask whoever wrote it.",
         sql="Look for an unclosed bracket, or an unfinished clause at the end of the model.")),
     (r"(?:Ref|Source) '(.+?)' not found", lambda m, raw: problem(
@@ -131,7 +154,7 @@ RULES = [
     (r"Nothing to do\. Try checking your model configs", lambda m, raw: problem(
         "There is nothing to build yet", "The project has no seeds or models.",
         "Upload a CSV or Excel file above, then build again.")),
-    (r"YAML error: (.+)", lambda m, raw: problem(
+    (r"(?:YAML error: |Error reading \S+: )(.+)", lambda m, raw: problem(
         "A settings file has a formatting mistake", "dbt couldn't read one of the project's .yml files.",
         "This isn't caused by your CSV. Undo the last change to that file, or ask whoever wrote it.",
         sql=f"{m[1].strip()}. Check for wrong indentation, or a missing colon, quote or bracket.")),
