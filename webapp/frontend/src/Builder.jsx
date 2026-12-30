@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { api, createModel, previewModel } from './api.js'
+import { useCallback, useEffect, useState } from 'react'
+import { api, createModel, deleteModel, previewModel, swapModel, updateModel } from './api.js'
+import ModelList from './ModelList.jsx'
 import { Rows } from './Results.jsx'
 
 const FAILURES = {
@@ -7,6 +8,7 @@ const FAILURES = {
   unique: (n) => `${n.toLocaleString()} ${n === 1 ? 'value is' : 'values are'} repeated`,
   accepted: (n) => `${n.toLocaleString()} ${n === 1 ? 'value is' : 'values are'} not on the list`,
 }
+const BLANK = { keep: true, trim: false, case: '', not_null: false, unique: false, accepted: false, values: '' }
 const CHECKS = { not_null: 'No blanks', unique: 'No duplicates', accepted: 'Only these values' }
 
 export default function Builder({ disabled }) {
@@ -17,7 +19,15 @@ export default function Builder({ disabled }) {
   const [preview, setPreview] = useState(null)
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(null)
+  const [editing, setEditing] = useState(null) // the saved model being changed
   const blocked = disabled || busy
+
+  const loadSaved = useCallback(
+    () => api('/models').then(setSaved).catch((e) => setMessage({ kind: 'bad', text: e.message })),
+    [],
+  )
+  useEffect(() => { loadSaved() }, [loadSaved, disabled]) // again after each build
 
   async function attempt(work) {
     setBusy(true)
@@ -35,7 +45,40 @@ export default function Builder({ disabled }) {
     const found = await api('/sources')
     if (!found.length) throw new Error('There are no tables to start from yet. Run a build first.')
     choose('')
+    setEditing(null)
     setTables(found)
+  })
+
+  const edit = (model) => attempt(async () => {
+    const [found, choices] = await Promise.all([api('/sources'), api(`/models/${encodeURIComponent(model.name)}`)])
+    const available = await api(`/sources/${encodeURIComponent(choices.source)}`)
+    const earlier = new Map(choices.columns.map((c) => [c.source, c]))
+    choose(choices.source, available.map((c) => {
+      const before = earlier.get(c.source)
+      earlier.delete(c.source)
+      return before
+        ? { ...BLANK, ...c, ...before, accepted: before.accepted !== null, values: (before.accepted ?? []).join('\n') }
+        : { ...BLANK, ...c, keep: false }
+    }))
+    setName(choices.name)
+    setEditing(model)
+    setTables(found.filter((t) => t.name !== model.name))
+    if (earlier.size) {
+      setMessage({ kind: 'warn', text: `No longer in the table, so left out: ${[...earlier.keys()].join(', ')}.` })
+    }
+  })
+
+  const remove = (model, dropTable) => attempt(async () => {
+    const result = await deleteModel(model.name, dropTable)
+    setMessage({ kind: 'good', text: `Deleted ${result.name}${result.table_removed ? ' and its table' : ''}.` })
+    loadSaved()
+  })
+
+  const swap = (which) => attempt(async () => {
+    const result = await swapModel(which)
+    const text = { undo: 'Put back the previous', redo: 'Put back the newer', restore: 'Brought back' }[result.action]
+    setMessage({ kind: 'good', text: `${text} ${result.name}${result.action === 'restore' ? '' : ' model'}. Run a build to update the table.` })
+    loadSaved()
   })
 
   function choose(id, found = []) {
@@ -48,8 +91,8 @@ export default function Builder({ disabled }) {
     choose('')
     if (!id) return
     const found = await api(`/sources/${encodeURIComponent(id)}`)
-    choose(id, found.map((c) => ({ ...c, keep: true, trim: false, case: '', not_null: false, unique: false, accepted: false, values: '' })))
-    setName(`${tables.find((t) => t.id === id).name.replace(/^stg_/i, '')}_clean`)
+    choose(id, found.map((c) => ({ ...BLANK, ...c })))
+    if (!editing) setName(`${tables.find((t) => t.id === id).name.replace(/^stg_/i, '')}_clean`)
   })
 
   // Any change makes the preview out of date, and only a previewed model can be saved.
@@ -60,6 +103,7 @@ export default function Builder({ disabled }) {
 
   const model = () => ({
     source,
+    editing: editing !== null,
     name: name.trim(),
     columns: columns.filter((c) => c.keep).map((c) => ({
       source: c.source, name: c.name.trim(), trim: c.trim, case: c.case, not_null: c.not_null, unique: c.unique,
@@ -68,9 +112,10 @@ export default function Builder({ disabled }) {
   })
 
   const save = () => attempt(async () => {
-    const saved = await createModel(model())
+    const result = await (editing ? updateModel : createModel)(model())
     setTables(null)
-    setMessage({ kind: 'good', text: `Saved ${saved.files.join(' and ')}. Run a build to create the table.` })
+    setMessage({ kind: 'good', text: `Saved ${result.files.join(' and ')}. Run a build to ${editing ? 'update' : 'create'} the table.` })
+    loadSaved()
   })
 
   const note = message && <p className={`notice ${message.kind}`} role="status">{message.text}</p>
@@ -80,6 +125,7 @@ export default function Builder({ disabled }) {
       <section>
         <h2>Models</h2>
         <p className="muted">Make a tidied copy of a table: pick columns, clean them up and add checks.</p>
+        {saved && <ModelList saved={saved} disabled={blocked} onEdit={edit} onDelete={remove} onSwap={swap} />}
         <button disabled={blocked} onClick={open}>New model</button>
         {note}
       </section>
@@ -88,7 +134,10 @@ export default function Builder({ disabled }) {
 
   return (
     <section>
-      <h2>New model</h2>
+      <h2>{editing ? `Edit ${editing.name}` : 'New model'}</h2>
+      {editing?.used_by.length > 0 && (
+        <p className="muted">Used by {editing.used_by.join(', ')}. Renaming or removing a column here may break {editing.used_by.length === 1 ? 'it' : 'them'}.</p>
+      )}
       <fieldset disabled={blocked}>
         <label className="field">
           Start from
@@ -100,17 +149,19 @@ export default function Builder({ disabled }) {
 
         {source && (
           <>
-            <label className="field">
-              Model name
-              <input type="text" value={name} onChange={(e) => { setName(e.target.value); setPreview(null) }} />
-            </label>
+            {!editing && (
+              <label className="field">
+                Model name
+                <input type="text" value={name} onChange={(e) => { setName(e.target.value); setPreview(null) }} />
+              </label>
+            )}
             {columns.map((c, i) => <ColumnChoices key={c.source} column={c} onChange={(values) => change(i, values)} />)}
           </>
         )}
 
         <div className="row item">
           {source && <button onClick={() => attempt(async () => setPreview(await previewModel(model())))}>Preview</button>}
-          {source && <button className="primary" disabled={!preview} onClick={save}>Save model</button>}
+          {source && <button className="primary" disabled={!preview} onClick={save}>{editing ? 'Save changes' : 'Save model'}</button>}
           <button onClick={() => { setTables(null); setMessage(null) }}>Cancel</button>
           {source && !preview && <span className="muted">Preview it first, then save.</span>}
         </div>

@@ -1,0 +1,334 @@
+"""Models made in the app: save, edit, delete and undo.
+
+Each one has a small file in dbt_studio/ holding the choices behind it and a
+fingerprint of the files written. That folder belongs in Git with the project.
+A model is only changed or deleted while its files still match.
+"""
+import hashlib
+import json
+import re
+from pathlib import Path
+
+import duckdb
+from pydantic import ValidationError
+
+from . import models
+from .models import Model
+from .project import Project, ProjectError
+from .seeds import NAME, write_file
+
+FOLDER = "dbt_studio"
+VERSION = 1
+REF = re.compile(r"\bref\(\s*(?:['\"][^'\"]+['\"]\s*,\s*)?['\"]([^'\"]+)['\"]")
+CODE_FOLDERS = {"model-paths": "models", "snapshot-paths": "snapshots", "test-paths": "tests", "analysis-paths": "analyses"}
+
+
+# --- what the page asks for ---
+
+def listing(project: Project) -> dict:
+    found = []
+    recipes = _recipes(project)
+    parents = _parents(project, recipes)
+    for name, recipe in sorted(recipes.items()):
+        found.append({
+            "name": recipe["model"]["name"],
+            "source": recipe["model"]["source"].split(".")[-1],
+            "problem": _difference(project, recipe),
+            "used_by": _users(parents, name),
+            "other_version": _kept_kind(project, name),
+        })
+    taken = _taken(project)
+    kept = (project.private / "models" / "undo").glob("*.json")
+    return {"models": found, "deleted": sorted(p.stem for p in kept if p.stem not in taken)}
+
+
+def choices(project: Project, name: str) -> dict:
+    return _editable(project, name)["model"]
+
+
+def preview(project: Project, model: Model) -> dict:
+    if model.editing:
+        _check_edit(project, _editable(project, model.name), model)
+    return models.preview(project, model)
+
+
+def create(project: Project, model: Model) -> dict:
+    model.editing = False
+    models.preview(project, model)  # never save something that can't run
+    version = _version(project, model)
+    _refuse_existing(project, model.name)
+    _put(project, version)
+    for kind in ("undo", "redo"):
+        _kept(project, kind, model.name).unlink(missing_ok=True)
+    return _saved(project, version)
+
+
+def update(project: Project, name: str, model: Model) -> dict:
+    recipe = _editable(project, name)
+    model.editing = True
+    _check_edit(project, recipe, model)
+    models.preview(project, model)
+    version = _version(project, model)
+    paths = _paths(project, model.name)
+    if "yml" in version["texts"] and "yml" not in recipe["files"] and paths["yml"].exists():
+        raise ProjectError(f"{paths['yml'].name} already exists in the {paths['yml'].parent.name} folder.")
+    current = _current(project, recipe)
+    if version["texts"] != current["texts"]:
+        _keep(project, "undo", current)
+        _put(project, version)
+        _kept(project, "redo", name).unlink(missing_ok=True)
+    return _saved(project, version)
+
+
+def delete(project: Project, name: str, drop_table: bool) -> dict:
+    recipe = _editable(project, name)
+    users = _users(_parents(project, _recipes(project)), name.lower())
+    if users:
+        raise ProjectError(f"“{name}” can't be deleted because {_and(users)} {'uses' if len(users) == 1 else 'use'} it.")
+    current = _current(project, recipe)
+    # The table goes first: if that fails, the model and its undo are still as they were.
+    dropped = _drop(project, recipe["model"]["name"]) if drop_table else False
+    _keep(project, "undo", current)
+    _put(project, {"recipe": recipe, "texts": {}})
+    _kept(project, "redo", name).unlink(missing_ok=True)
+    return {"name": recipe["model"]["name"], "table_removed": dropped}
+
+
+def swap(project: Project, name: str) -> dict:
+    """Undo or redo the last edit, or bring back a deleted model."""
+    kind = _kept_kind(project, name)
+    version = _read_kept(project, kind, name) if kind else None
+    if not version:
+        raise ProjectError("There is no other version of this model to go back to.")
+    recipe = _recipes(project).get(name.lower())
+    if recipe is None:
+        if name.lower() in _taken(project):
+            raise ProjectError(f"Something else is now called “{name}”, so the deleted model can't come back.")
+        _refuse_existing(project, version["recipe"]["model"]["name"])
+        _put(project, version)
+        action = "restore"
+    else:
+        _editable(project, name)
+        _check_edit(project, recipe, Model.model_validate(version["recipe"]["model"]))
+        _keep(project, "redo" if kind == "undo" else "undo", _current(project, recipe))
+        _put(project, version)
+        action = kind
+    _kept(project, kind, name).unlink(missing_ok=True)
+    return {"name": version["recipe"]["model"]["name"], "action": action}
+
+
+# --- the files behind a model ---
+
+def _paths(project: Project, name: str) -> dict[str, Path]:
+    folder = project.root / (project.config.get("model-paths") or ["models"])[0]
+    return {"sql": folder / f"{name}.sql", "yml": folder / f"_{name}.yml"}
+
+
+def _recipe_file(project: Project, name: str) -> Path:
+    return project.root / FOLDER / f"{name.lower()}.json"
+
+
+def _read(path: Path) -> str | None:
+    """The text with plain line endings, because Git on Windows changes them."""
+    try:
+        return path.read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
+    except FileNotFoundError:
+        return None
+
+
+def _fingerprint(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _version(project: Project, model: Model) -> dict:
+    texts = models.files(project, model)
+    return {"texts": texts, "recipe": {
+        "version": VERSION,
+        "model": model.model_dump(exclude={"editing"}),
+        "files": {kind: _fingerprint(text) for kind, text in texts.items()},
+    }}
+
+
+def _valid(recipe, name: str) -> bool:
+    try:
+        model = Model.model_validate(recipe["model"])
+        return (recipe["version"] == VERSION and isinstance(recipe["files"], dict) and "sql" in recipe["files"]
+                and bool(NAME.fullmatch(model.name)) and model.name.lower() == name.lower())
+    except (KeyError, TypeError, ValidationError):
+        return False
+
+
+def _recipes(project: Project) -> dict[str, dict]:
+    """By lower-case name. One whose files are all gone was deleted by hand, so it's skipped."""
+    found = {}
+    for path in (project.root / FOLDER).glob("*.json"):
+        try:
+            recipe = json.loads(path.read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        if _valid(recipe, path.stem) and any(p.is_file() for p in _paths(project, recipe["model"]["name"]).values()):
+            found[path.stem.lower()] = recipe
+    return found
+
+
+def _difference(project: Project, recipe: dict) -> str | None:
+    for kind, path in _paths(project, recipe["model"]["name"]).items():
+        text, expected = _read(path), recipe["files"].get(kind)
+        shown = path.relative_to(project.root).as_posix()
+        if text is None and expected:
+            return f"{shown} is missing"
+        if text is not None and not expected:
+            return f"{shown} was added by hand"
+        if text is not None and _fingerprint(text) != expected:
+            return f"{shown} was changed by hand"
+    return None
+
+
+def _editable(project: Project, name: str) -> dict:
+    recipe = _recipes(project).get(name.lower())
+    if not recipe:
+        raise ProjectError(f"“{name}” wasn't made in dbt Studio, so it can't be changed here.")
+    difference = _difference(project, recipe)
+    if difference:
+        raise ProjectError(f"{difference}, so dbt Studio is leaving this model alone. Change it in that file instead.")
+    return recipe
+
+
+def _current(project: Project, recipe: dict) -> dict:
+    texts = {kind: _read(path) for kind, path in _paths(project, recipe["model"]["name"]).items()}
+    return {"recipe": recipe, "texts": {kind: text for kind, text in texts.items() if text is not None}}
+
+
+def _put(project: Project, version: dict):
+    """Make the project hold exactly this version (no texts: no model). All or nothing."""
+    name = version["recipe"]["model"]["name"]
+    wanted = {path: version["texts"].get(kind) for kind, path in _paths(project, name).items()}
+    wanted[_recipe_file(project, name)] = json.dumps(version["recipe"], indent=2, ensure_ascii=False) + "\n" if version["texts"] else None
+    before = {path: path.read_bytes() if path.is_file() else None for path in wanted}
+
+    def write(path, data):
+        if data is None:
+            path.unlink(missing_ok=True)
+        else:
+            write_file(path, data)
+
+    try:
+        for path, text in wanted.items():
+            write(path, None if text is None else text.encode("utf-8"))
+    except BaseException:
+        for path, data in before.items():
+            write(path, data)
+        raise
+
+
+def _refuse_existing(project: Project, name: str):
+    for path in _paths(project, name).values():
+        if path.exists():
+            raise ProjectError(f"{path.name} already exists in the {path.parent.name} folder. Choose another name.")
+
+
+def _taken(project: Project) -> set[str]:
+    return project.model_names() | {p.stem.lower() for p in project.seed_files()}
+
+
+def _saved(project: Project, version: dict) -> dict:
+    name = version["recipe"]["model"]["name"]
+    paths = _paths(project, name)
+    return {"name": name, "files": [paths[kind].relative_to(project.root).as_posix() for kind in version["texts"]]}
+
+
+# --- the version kept for undo ---
+
+def _kept(project: Project, kind: str, name: str) -> Path:
+    if not NAME.fullmatch(name):
+        raise ProjectError("There is no model with that name.")
+    return project.private / "models" / kind / f"{name.lower()}.json"
+
+
+def _kept_kind(project: Project, name: str) -> str | None:
+    return next((kind for kind in ("undo", "redo") if _kept(project, kind, name).is_file()), None)
+
+
+def _keep(project: Project, kind: str, version: dict):
+    write_file(_kept(project, kind, version["recipe"]["model"]["name"]), json.dumps(version).encode("utf-8"))
+
+
+def _read_kept(project: Project, kind: str, name: str) -> dict | None:
+    try:
+        version = json.loads(_kept(project, kind, name).read_text("utf-8"))
+        return version if _valid(version["recipe"], name) and version["texts"]["sql"] else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+# --- what depends on what ---
+
+def _parents(project: Project, recipes: dict[str, dict]) -> dict[str, set[str]]:
+    """For each thing in the project, the names it reads from, in lower case.
+
+    The files are read as well as dbt's manifest, which is out of date until the next build.
+    """
+    parents: dict[str, set[str]] = {}
+    config = project.config
+    for setting, default in CODE_FOLDERS.items():
+        for folder in config.get(setting) or [default]:
+            for path in (project.root / folder).rglob("*"):
+                if path.suffix in {".sql", ".py"} and path.is_file():
+                    parents.setdefault(path.stem.lower(), set()).update(r.lower() for r in REF.findall(_read(path) or ""))
+    manifest = project.read_artifact("manifest.json")
+    nodes = manifest.get("nodes") or {}
+    for section in ("nodes", "exposures", "semantic_models", "unit_tests"):
+        for node in (manifest.get(section) or {}).values():
+            if not (project.root / (node.get("original_file_path") or "?")).is_file():
+                continue  # deleted since the last build
+            # A column check counts as part of the model it checks.
+            name = ((nodes.get(node.get("attached_node")) or node).get("name") or "").lower()
+            if name not in recipes:
+                for parent in (node.get("depends_on") or {}).get("nodes") or []:
+                    parents.setdefault(name, set()).add((nodes.get(parent) or {}).get("name", "").lower())
+    return parents
+
+
+def _users(parents: dict[str, set[str]], name: str) -> list[str]:
+    return sorted(user for user, sources in parents.items() if name in sources and user != name)
+
+
+def _check_edit(project: Project, recipe: dict, model: Model):
+    name = recipe["model"]["name"]
+    if model.name != name:
+        raise ProjectError("A saved model can't be renamed. Make a new one with the other name instead.")
+    parents = _parents(project, _recipes(project))
+    below, queue = {name.lower()}, [name.lower()]
+    while queue:
+        for user in _users(parents, queue.pop()):
+            if user not in below:
+                below.add(user)
+                queue.append(user)
+    source = model.source.split(".")[-1]
+    if source.lower() in below:
+        raise ProjectError(f"“{name}” can't start from “{source}”, because that would make it depend on itself.")
+
+
+def _drop(project: Project, name: str) -> bool:
+    """Remove the model's table. The caller holds the runner's lock, so dbt isn't running."""
+    nodes = (project.read_artifact("manifest.json").get("nodes") or {}).values()
+    node = next((n for n in nodes if n.get("resource_type") == "model" and n.get("name") == name), None)
+    path = project.warehouse()
+    if not node or not node.get("relation_name") or not path.is_file():
+        return False
+    try:
+        with duckdb.connect(str(path)) as connection:
+            kind = connection.execute(
+                "select table_type from information_schema.tables where table_schema = ? and table_name = ?",
+                [node["schema"], node.get("alias") or name]).fetchone()
+            if not kind:
+                return False
+            connection.execute(f"drop {'view' if kind[0] == 'VIEW' else 'table'} {node['relation_name']}")
+            return True
+    except duckdb.Error as exc:
+        raise ProjectError(f"The table couldn't be removed, so nothing was deleted. Close anything else using the database and try again. ({exc})")
+
+
+def _and(names: list[str]) -> str:
+    quoted = [f"“{n}”" for n in names]
+    return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"

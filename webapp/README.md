@@ -33,8 +33,9 @@ Tests (real dbt runs, in temporary folders):
 - "Keep as text" writes `seeds/_<seed>_columns.yml`, which sets dbt's `column_types`. After each build the
   app compares those columns with the real table, because dbt doesn't change an existing one.
 - "New model" writes `models/<name>.sql`, plus `models/_<name>.yml` when checks are chosen. It never changes
-  an existing file.
+  a file it didn't write. The choices behind each one are kept in `dbt_studio/`, which belongs in Git. A model
+  edited by hand can no longer be changed from the page.
 - Error wording lives in `backend/errors.py`. Unrecognised errors show dbt's own text.
-- `.studio/` holds the last result and, for each replaced seed, one earlier version for Undo.
+- `.studio/` holds the last result and one earlier version of each changed seed or model, for Undo.
 - There is no login. The server only listens on this computer and refuses other websites.
 - `DBT_STUDIO_PROJECT` points it at a different dbt project folder.

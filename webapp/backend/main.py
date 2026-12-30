@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import models
+from . import library, models
 from .columns import keep_as_text
 from .excel import ChooseSheet
 from .project import Project, ProjectError
@@ -33,6 +33,10 @@ class BuildOptions(BaseModel):
 
 class TextColumns(BaseModel):
     columns: list[str]
+
+
+class DeleteOptions(BaseModel):
+    drop_table: bool = False
 
 
 def default_dbt() -> Path:
@@ -129,12 +133,35 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
     @app.post("/api/models/preview")
     def preview_model(model: models.Model):
         with runner.exclusive():
-            return models.preview(project, model)
+            return library.preview(project, model)
 
     @app.post("/api/models", status_code=201)
     def create_model(model: models.Model):
         with runner.exclusive():
-            return models.create(project, model)
+            return library.create(project, model)
+
+    @app.get("/api/models")
+    def list_models():
+        return library.listing(project)
+
+    @app.get("/api/models/{name}")
+    def model_choices(name: str):
+        return library.choices(project, name)
+
+    @app.put("/api/models/{name}")
+    def update_model(name: str, model: models.Model):
+        with runner.exclusive():
+            return library.update(project, name, model)
+
+    @app.post("/api/models/{name}/delete")
+    def delete_model(name: str, options: DeleteOptions):
+        with runner.exclusive():
+            return library.delete(project, name, options.drop_table)
+
+    @app.post("/api/models/{name}/swap")
+    def swap_model(name: str):
+        with runner.exclusive():
+            return library.swap(project, name)
 
     dist = WEBAPP / "frontend" / "dist"
     if dist.is_dir():

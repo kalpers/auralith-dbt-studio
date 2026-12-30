@@ -21,8 +21,19 @@ class Studio:
             "studio:\n  target: dev\n  outputs:\n    dev:\n      type: duckdb\n      path: ./warehouse.duckdb\n")
         self.write("models/stg_customers.sql", STG)
         self.write("seeds/customers.csv", GOOD)
-        self.app = create_app(root)
+        self.open()
+
+    def open(self):
+        self.app = create_app(self.root)
         self.http = TestClient(self.app, base_url="http://127.0.0.1")
+
+    @classmethod
+    def reopen(cls, root):
+        """An existing project folder, left as it is."""
+        studio = cls.__new__(cls)
+        studio.root = root
+        studio.open()
+        return studio
 
     def write(self, path, text):
         target = self.root / path

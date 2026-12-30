@@ -1,6 +1,6 @@
 """Build a simple model, and its tests, from choices made on the page.
 
-It only ever creates files. Existing models are never changed.
+This works out the SQL and tests; library.py saves them.
 """
 import re
 from functools import lru_cache
@@ -33,6 +33,7 @@ class Model(BaseModel):
     source: str
     name: str
     columns: list[Column]
+    editing: bool = False  # the name belongs to a model being changed
 
 
 def sources(project: Project) -> list[dict]:
@@ -70,28 +71,11 @@ def preview(project: Project, model: Model) -> dict:
             raise ProjectError(f"{found['title']}. {found['explanation']}")
 
 
-def create(project: Project, model: Model) -> dict:
-    preview(project, model)  # never save something that can't run
-    node = _node(project, model.source)
-    folder = project.root / (project.config.get("model-paths") or ["models"])[0]
-    folder.mkdir(parents=True, exist_ok=True)
-    files = {folder / f"{model.name}.sql": _sql(model, node)}
+def files(project: Project, model: Model) -> dict[str, str]:
+    """The text of each file that makes up the model."""
+    texts = {"sql": _sql(model, _node(project, model.source))}
     tests = _tests(model)
-    if tests:
-        files[folder / f"_{model.name}.yml"] = tests
-    written = []
-    try:
-        for path, text in files.items():
-            with path.open("x", encoding="utf-8", newline="\n") as out:  # "x" refuses to replace a file
-                written.append(path)
-                out.write(text)
-    except BaseException as exc:
-        for created in written:
-            created.unlink(missing_ok=True)
-        if isinstance(exc, FileExistsError):
-            raise ProjectError(f"{path.name} already exists in the {folder.name} folder. Choose another name.")
-        raise
-    return {"name": model.name, "files": [p.relative_to(project.root).as_posix() for p in written]}
+    return {**texts, "yml": tests} if tests else texts
 
 
 def _node(project: Project, unique_id: str) -> dict:
@@ -111,7 +95,7 @@ def _describe(connection, node: dict) -> dict[str, str]:
 def _check(project: Project, model: Model, available: dict[str, str]):
     if not NAME.fullmatch(model.name) or RESERVED.fullmatch(model.name):
         raise ProjectError("Name the model using only letters, numbers and underscores, starting with a letter.")
-    if model.name.lower() in project.model_names() | {p.stem.lower() for p in project.seed_files()}:
+    if not model.editing and model.name.lower() in project.model_names() | {p.stem.lower() for p in project.seed_files()}:
         raise ProjectError(f"Something is already called “{model.name}”. Choose another name.")
     if not model.columns:
         raise ProjectError("Keep at least one column.")

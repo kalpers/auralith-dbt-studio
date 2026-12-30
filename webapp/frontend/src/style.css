@@ -54,3 +54,4 @@ input[type=text], select, textarea { font: inherit; padding: 5px 8px; border: 1p
 .choices { margin-top: 8px; }
 .choices .muted { min-width: 4.5rem; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.deleted { margin: 0 0 12px; }

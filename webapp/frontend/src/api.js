@@ -17,14 +17,21 @@ export const startBuild = (fullRefresh) => post('/build', { full_refresh: fullRe
 
 export const swapSeed = (name) => api(`/seeds/${encodeURIComponent(name)}/swap`, { method: 'POST' })
 
-const post = (path, body) =>
-  api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+const post = (path, body, method = 'POST') =>
+  api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
 export const keepAsText = (name, columns) => post(`/seeds/${encodeURIComponent(name)}/text`, { columns })
 
 export const previewModel = (model) => post('/models/preview', model)
 
 export const createModel = (model) => post('/models', model)
+
+export const updateModel = (model) => post(`/models/${encodeURIComponent(model.name)}`, model, 'PUT')
+
+export const deleteModel = (name, dropTable) =>
+  post(`/models/${encodeURIComponent(name)}/delete`, { drop_table: dropTable })
+
+export const swapModel = (name) => post(`/models/${encodeURIComponent(name)}/swap`)
 
 export function uploadSeed(file, overwrite, sheet) {
   const form = new FormData()
