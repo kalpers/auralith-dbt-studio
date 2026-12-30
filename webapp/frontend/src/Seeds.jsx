@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { deleteSeed, keepAsText, restoreSeed, swapSeed, uploadSeed } from './api.js'
 import ConfirmDelete from './ConfirmDelete.jsx'
 
-const REBUILD = 'Its columns have changed, so choose “Rebuild from scratch” for the next build.'
+const REBUILD = 'Its columns have changed, so open the ▾ menu beside “Run dbt build” and choose “Rebuild from scratch”.'
 const NEXT = 'Run a build to load it.'
 
 export default function Seeds({ seeds, deleted, disabled, onSaved }) {
@@ -88,7 +88,7 @@ export default function Seeds({ seeds, deleted, disabled, onSaved }) {
       setMessage({
         kind: 'good',
         text: `${kept.columns.join(', ')} will stay as text. ` +
-          (rebuild ? 'Choose “Rebuild from scratch” for the next build, so the table is recreated.' : NEXT),
+          (rebuild ? 'Open the ▾ menu beside “Run dbt build” and choose “Rebuild from scratch”, so the table is recreated.' : NEXT),
       })
     } catch (e) {
       setMessage({ kind: 'bad', text: e.message })
@@ -99,38 +99,6 @@ export default function Seeds({ seeds, deleted, disabled, onSaved }) {
 
   return (
     <>
-      {seeds.length === 0 && <p className="muted">No seeds yet. Upload a CSV or Excel file to add one.</p>}
-      <ul className="seeds">
-        {seeds.map((s) => (
-          <li key={s.name}>
-            <div className="row" role="group" aria-label={`${s.name}.csv`}>
-            {s.name}.csv <span>{size(s.bytes)}</span>
-            {s.other_version && (
-              <button disabled={blocked} onClick={() => swap(s.name)} aria-label={`${VERSION[s.other_version]} ${s.name}.csv`}>
-                {VERSION[s.other_version]}
-              </button>
-            )}
-            <button disabled={blocked} onClick={() => setAsking(s.name)}>Delete</button>
-            </div>
-            {asking === s.name && (
-              <ConfirmDelete what="seed" name={`${s.name}.csv`} usedBy={s.used_by} disabled={blocked}
-                onDelete={(dropTable) => remove(s.name, dropTable)} onClose={() => setAsking(null)} />
-            )}
-          </li>
-        ))}
-      </ul>
-      {deleted.length > 0 && (
-        <details className="deleted">
-          <summary>Deleted seeds</summary>
-          <ul className="seeds">
-            {deleted.map((name) => (
-              <li className="row" key={name}>
-                {name}.csv <button disabled={blocked} onClick={() => restore(name)} aria-label={`Bring back ${name}.csv`}>Bring back</button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
       <div
         className={`drop${dragging ? ' over' : ''}`}
         onDragOver={(e) => { e.preventDefault(); setDragging(true) }}
@@ -167,6 +135,40 @@ export default function Seeds({ seeds, deleted, disabled, onSaved }) {
             </div>
           )}
         </div>
+      )}
+      {seeds.length === 0 && <p className="muted">No seeds yet. Upload a CSV or Excel file to add one.</p>}
+      <ul className="seeds">
+        {seeds.map((s) => (
+          <li key={s.name}>
+            <div className="row" role="group" aria-label={`${s.name}.csv`}>
+            {s.name}.csv <span>{size(s.bytes)}</span>
+            <div className="end row">
+            {s.other_version && (
+              <button disabled={blocked} onClick={() => swap(s.name)} aria-label={`${VERSION[s.other_version]} ${s.name}.csv`}>
+                {VERSION[s.other_version]}
+              </button>
+            )}
+            <button disabled={blocked} onClick={() => setAsking(s.name)} aria-label={`Delete ${s.name}.csv`}>Delete</button>
+            </div>
+            </div>
+            {asking === s.name && (
+              <ConfirmDelete what="seed" name={`${s.name}.csv`} usedBy={s.used_by} disabled={blocked}
+                onDelete={(dropTable) => remove(s.name, dropTable)} onClose={() => setAsking(null)} />
+            )}
+          </li>
+        ))}
+      </ul>
+      {deleted.length > 0 && (
+        <details className="deleted">
+          <summary>Deleted seeds</summary>
+          <ul className="seeds">
+            {deleted.map((name) => (
+              <li className="row" key={name}>
+                {name}.csv <button disabled={blocked} onClick={() => restore(name)} aria-label={`Bring back ${name}.csv`}>Bring back</button>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </>
   )

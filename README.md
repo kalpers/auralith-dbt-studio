@@ -38,23 +38,26 @@ The page opens in your browser. Keep the black window open while you work, and c
 
 ## The basic steps
 
-1. **Upload a file** under **Seeds**. A seed is a file that becomes a table. If an Excel file has several sheets, you
+The menu on the left switches between **Data**, **Models**, **Results**, **Connections** and **Publish**. **Run dbt build** is
+always at the top.
+
+1. **Upload a file** in **Data**, under **Files**. A seed is a file that becomes a table. If an Excel file has several sheets, you
    choose one. If the page says a column's values start with zeros, such as ZIP codes, click **Keep as text**.
 2. **Click Run dbt build.** This loads your files and creates your tables. Run it again after any change.
-3. **Click New model** to make a new table from one you've built. Choose what to start from, pick your options, then
+3. **Click New model** in **Models** to make a new table from one you've built. Choose what to start from, pick your options, then
    click **Preview** and **Save model**.
-4. **Build again**, then read the results. If a check fails, **Show these rows** lists the rows to fix.
+4. **Build again**. **Results** opens when it's done, with any problems first. If a check fails, **Show these rows** lists the rows to fix.
 5. **Click View rows**, then **Download for Excel** or **Download CSV**.
-6. **Share your work** with **Review and publish**. Tick the changes, describe them and click **Publish**, then open the
+6. **Share your work** with **Review and publish** in **Publish**. Tick the changes, describe them and click **Publish**, then open the
    pull request on GitHub. After it's merged, click **Get latest**, which also brings down other people's work. This needs [Git](https://git-scm.com) and a project you got with `git clone`, not a ZIP.
 
 ## Use tables from Postgres
 
-1. Under **Database tables**, click **Connect to Postgres**. Enter the details, or paste a whole `postgres://` address
+1. In **Data**, open **Database tables** and click **Connect to Postgres**. Enter the details, or paste a whole `postgres://` address
    as the server. Use a login that can only read.
 2. Click **Add tables**, tick the ones you need and click **Copy tables**. Large tables are cut off at the number of
    rows you choose, so totals on your computer can be lower than the real ones.
-3. Click **New model** and start from a copied table. You don't need to build first.
+3. In **Models**, click **New model** and start from a copied table. You don't need to build first.
 4. Click **Refresh copy** when you want newer data, then build again.
 
 In production, your models read the real tables, so they must be in the same database that production builds in. Dates
@@ -64,7 +67,7 @@ with a time zone are read in UTC everywhere, so a sale falls on the same day her
 
 The project comes with a made-up shop: customers, products, orders and returns. To find sales by category:
 
-1. Click **Run dbt build**, then **New model**.
+1. Click **Run dbt build**. When it's done, open **Models** and click **New model**.
 2. Start from `Shop_orders_Orders` and name the model `category_sales`.
 3. Combine it with `Shop_products`, matching `sku` with `sku`.
 4. Add a filter: `status` **is** `shipped`.
@@ -86,7 +89,7 @@ The original workbooks are in `sample_files`. Upload the ones in `Broken on purp
 
 | What you see | What to do |
 |---|---|
-| "The columns in this CSV have changed" | Click **Rebuild from scratch**. |
+| "The columns in this CSV have changed" | Click **Rebuild from scratch** beside the problem, or in the **▾** menu next to **Run dbt build**. |
 | "Everything was built, but 2 checks found problems" | Your tables are ready, but some data broke a rule. Click **Show these rows**, fix the file, and upload it again. |
 | A seed or model can't be deleted | Something else uses it. Delete that first. |
 | A table or file is in use | Close it in Excel or any other program, then try again. |
@@ -96,7 +99,7 @@ The original workbooks are in `sample_files`. Upload the ones in `Broken on purp
 
 Use this to put your finished tables in the Postgres database you're connected to, for reports and other people.
 
-1. Under **Build in Postgres**, click **Set up**. Enter a schema for the finished tables and a login that can only
+1. In **Publish**, under **Build in Postgres**, click **Set up**. Enter a schema for the finished tables and a login that can only
    change that schema. **No login yet?** shows what to ask for.
 2. Click **Install dbt Core** the first time. It takes about 420 MB.
 3. After your work is merged on GitHub and you've clicked **Get latest**, click **Build in Postgres**.
