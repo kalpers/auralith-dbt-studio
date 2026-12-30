@@ -65,6 +65,35 @@ These variables are optional:
 
 To try it, open the **Actions** tab, choose **dbt production**, then **Run workflow**.
 
+## Run it with Docker instead
+
+To build from your own server or scheduler instead of GitHub, use the `Dockerfile`. It needs [Docker](https://www.docker.com)
+and the database from step 1. In PowerShell, in the project folder, create the image:
+
+```powershell
+docker build --tag dbt-studio-build .
+```
+
+Then enter your connection details and run it. This way, the password isn't saved in a file or in your command history:
+
+```powershell
+$env:DBT_POSTGRES_HOST = "db.example.com"
+$env:DBT_POSTGRES_DATABASE = "shop"
+$env:DBT_POSTGRES_USER = "dbt_studio"
+$env:DBT_ENV_SECRET_POSTGRES_PASSWORD = [Net.NetworkCredential]::new("", (Read-Host "Password" -AsSecureString)).Password
+docker run --rm -e DBT_POSTGRES_HOST -e DBT_POSTGRES_DATABASE -e DBT_POSTGRES_USER -e DBT_ENV_SECRET_POSTGRES_PASSWORD dbt-studio-build
+```
+
+- **On a server**, keep the password in its secret store and pass it as `DBT_ENV_SECRET_POSTGRES_PASSWORD`.
+- **Changed a model or seed?** Create the image again. It holds a copy of them, so only share it with people who may see
+  your seeds.
+- **Run one build at a time.** Two at once on the same schema get in each other's way and fail, including one from GitHub.
+- **To rebuild from scratch**, add `build --full-refresh` to the end of the last command.
+- **For a database on the same computer**, use `host.docker.internal` as the host. If it doesn't have encrypted connections,
+  add `-e DBT_POSTGRES_SSLMODE=prefer` before `dbt-studio-build`.
+- **Other settings** are `DBT_POSTGRES_PORT` and `DBT_POSTGRES_SCHEMA`. Pass them with `-e` in the same way.
+- **If anything fails**, the command ends with an error code, so a scheduler can tell.
+
 ## Good to know
 
 - **Checks on GitHub can't see your database.** They use empty tables with the same columns, which finds mistakes in the
