@@ -44,6 +44,7 @@ Tests (real dbt runs, in temporary folders):
   Delete `.studio/deleted/` to remove deleted seeds from this computer for good.
 - "How tables connect" is worked out from the files and dbt's manifest, so it includes models that aren't built yet.
 - "Show these rows" on a failed check runs dbt's own compiled SQL, read-only, to find them.
+- Downloads hold the whole table. Excel keeps 15 digits, so longer numbers are written as text.
 - There is no login. The server only listens on this computer and refuses other websites.
 - The page's title is in `dbt_studio/title.txt`. Without it, the page shows dbt's project name.
 - `DBT_STUDIO_PROJECT` points it at a different dbt project folder.

@@ -3,23 +3,24 @@ import mimetypes
 import os
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import duckdb
 from fastapi import FastAPI, Form, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import library, models, seed_bin
 from .columns import keep_as_text
+from .download import TYPES, chunks, table_file
 from .excel import ChooseSheet
 from .failures import failing_rows
 from .project import Project, ProjectError
 from .runner import Busy, Runner
 from .seeds import MAX_BYTES, SeedExists, other_version, save_seed, swap_version
-from .warehouse import opened, sample
+from .warehouse import opened, relation, sample
 
 WEBAPP = Path(__file__).resolve().parents[1]
 LOCAL = ["127.0.0.1", "localhost"]
@@ -125,15 +126,20 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
     @app.get("/api/preview/{unique_id}")
     def preview(unique_id: str):
         with runner.exclusive():
-            node = (project.read_artifact("manifest.json").get("nodes") or {}).get(unique_id) or {}
-            relation = node.get("relation_name")
-            if not relation:
-                raise ProjectError("There is no table to preview yet. Run a build first.")
+            name, table = relation(project, unique_id)
             with opened(project) as connection:
                 try:
-                    return {"name": node["name"], **sample(connection, f"select * from {relation}")}
+                    return {"name": name, **sample(connection, f"select * from {table}")}
                 except duckdb.Error as exc:
                     raise ProjectError(f"The table couldn't be read: {exc}")
+
+    @app.get("/api/download/{unique_id}")
+    def download(unique_id: str, format: str = "xlsx"):
+        with runner.exclusive():
+            name, file = table_file(project, unique_id, format)
+        filename = quote(f"{name}.{format}")
+        return StreamingResponse(chunks(file), media_type=TYPES[format],
+                                 headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
 
     @app.get("/api/failures/{test_id}")
     def failures(test_id: str):

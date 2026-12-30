@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, keepAsText } from './api.js'
+import { api, downloadTable, keepAsText } from './api.js'
 
 const LABELS = { success: 'Built', pass: 'Passed', error: 'Failed', warn: 'Warning', skipped: 'Skipped' }
 
@@ -14,7 +14,7 @@ export default function Results({ run, onRebuild }) {
   async function show(id) {
     setPreviewError('')
     try {
-      setPreview(await api(`/preview/${encodeURIComponent(id)}`))
+      setPreview({ id, ...(await api(`/preview/${encodeURIComponent(id)}`)) })
     } catch (e) {
       setPreview(null)
       setPreviewError(e.message)
@@ -57,7 +57,7 @@ export default function Results({ run, onRebuild }) {
       ))}
 
       {previewError && <p className="notice bad" role="alert">{previewError}</p>}
-      {preview && <Preview table={preview} onClose={() => setPreview(null)} />}
+      {preview && <Preview key={preview.id} table={preview} onClose={() => setPreview(null)} />}
 
       {run.log && <details><summary>Full dbt output</summary><pre>{run.log}</pre></details>}
     </section>
@@ -147,13 +147,34 @@ function Problem({ problem, seed, onRebuild }) {
 }
 
 function Preview({ table, onClose }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function download(format) {
+    setBusy(true)
+    setError('')
+    try {
+      await downloadTable(table.id, table.name, format)
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="preview">
       <div className="row">
         <h3>{table.name}</h3>
-        <span className="muted">{table.truncated ? `First ${table.rows.length} rows` : `${table.rows.length} ${table.rows.length === 1 ? 'row' : 'rows'}`}</span>
+        <span className="muted">{table.truncated ? `First ${table.rows.length} rows. Downloads include every row.` : `${table.rows.length} ${table.rows.length === 1 ? 'row' : 'rows'}`}</span>
         <button className="end" onClick={onClose}>Close</button>
       </div>
+      <div className="row">
+        <button disabled={busy} onClick={() => download('xlsx')}>Download for Excel</button>
+        <button disabled={busy} onClick={() => download('csv')}>Download CSV</button>
+        {busy && <span className="muted">Preparing the file…</span>}
+      </div>
+      {error && <p className="notice bad" role="alert">{error}</p>}
       <Rows table={table} />
     </div>
   )

@@ -1,16 +1,27 @@
-export async function api(path, options) {
+async function call(path, options) {
   let response
   try {
     response = await fetch(`/api${path}`, options)
   } catch {
     throw new Error("Can't reach dbt Studio. Check that it's still running in your terminal.")
   }
-  const body = await response.json().catch(() => ({}))
   if (!response.ok) {
+    const body = await response.json().catch(() => ({}))
     const detail = typeof body.detail === 'string' ? body.detail : 'Something went wrong. Check the terminal for details.'
     throw Object.assign(new Error(detail), body)
   }
-  return body
+  return response
+}
+
+export const api = async (path, options) => (await call(path, options)).json()
+
+export async function downloadTable(id, name, format) {
+  const response = await call(`/download/${encodeURIComponent(id)}?format=${format}`)
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(await response.blob())
+  link.download = `${name}.${format}`
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000)
 }
 
 export const startBuild = (fullRefresh) => post('/build', { full_refresh: fullRefresh })

@@ -27,9 +27,35 @@ def opened(project: Project):
         connection.close()
 
 
+def relation(project: Project, unique_id: str) -> tuple[str, str]:
+    """(name, how to write it in SQL) of something dbt has built."""
+    node = (project.read_artifact("manifest.json").get("nodes") or {}).get(unique_id) or {}
+    if not node.get("relation_name"):
+        raise ProjectError("There is no table here yet. Run a build first.")
+    return node["name"], node["relation_name"]
+
+
+def readable(connection, sql: str) -> str:
+    """The same query, with times that have a time zone as text.
+
+    DuckDB needs an extra time zone package to hand them to Python on Windows.
+    """
+    described = connection.execute(f"describe select * from ({sql}\n)").fetchall()
+    zoned = ['"' + c[0].replace('"', '""') + '"' for c in described if c[1] == "TIMESTAMP WITH TIME ZONE"]
+    if not zoned:
+        return sql
+    texts = ", ".join(f"cast({c} as varchar) as {c}" for c in zoned)
+    return f"select * replace ({texts}) from ({sql}\n)"
+
+
+def round_float(value: float) -> float:
+    """Like Excel, so a sum shows 47222.92 and not 47222.920000000006."""
+    return float(f"{value:.15g}")
+
+
 def sample(connection, sql: str, order: str = "") -> dict:
     order = f"order by {order} " if order else ""
-    cursor = connection.execute(f"select * from ({sql}\n) {order}limit {PREVIEW_ROWS + 1}")
+    cursor = connection.execute(f"select * from ({readable(connection, sql)}\n) {order}limit {PREVIEW_ROWS + 1}")
     columns = [c[0] for c in cursor.description]
     rows = cursor.fetchall()
     return {
@@ -46,5 +72,5 @@ def _cell(value):
     if isinstance(value, int) and abs(value) <= 2**53:
         return value
     if isinstance(value, float) and math.isfinite(value):
-        return float(f"{value:.15g}")  # like Excel, so a sum shows 47222.92 and not 47222.920000000006
+        return round_float(value)
     return str(value)
