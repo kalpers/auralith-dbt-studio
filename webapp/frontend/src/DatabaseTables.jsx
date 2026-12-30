@@ -64,7 +64,7 @@ export default function DatabaseTables({ connection, tables, disabled, onChanged
       const cut = done.filter((t) => t.partial).map((t) => t.name)
       setMessage({
         kind: cut.length ? 'warn' : 'good',
-        text: `Copied ${done.map((t) => t.name).join(', ')}. Click New model to start from ${done.length === 1 ? 'it' : 'them'}.` +
+        text: `Copied ${done.map((t) => t.name).join(', ')}. In Models, click New model to start from ${done.length === 1 ? 'it' : 'them'}.` +
           (cut.length ? ` Only part of ${cut.join(', ')} was copied, so totals here will differ from production.` : ''),
       })
     } finally {
@@ -104,29 +104,6 @@ export default function DatabaseTables({ connection, tables, disabled, onChanged
           ? <>Connected to {connection.database} on {connection.host} as {connection.user}. dbt Studio only reads from it.</>
           : 'Start from tables in a Postgres database. They’re copied to this computer, and the database is never changed.'}
       </p>
-      <ul className="seeds">
-        {tables.map((t) => (
-          <li key={t.name}>
-            <div className="row" role="group" aria-label={t.name}>
-              {t.name} <span>{t.copy ? `${describe(t.copy)}, copied ${when(t.copy.copied_at)}` : 'no copy on this computer yet'}</span>
-              <button disabled={blocked || !connection} onClick={() => refresh(t)}>{t.copy ? 'Refresh copy' : 'Get copy'}</button>
-              <button disabled={blocked} onClick={() => setRemoving(t.name)}>Remove</button>
-            </div>
-            {removing === t.name && (
-              <div className="notice warn" role="status">
-                {t.used_by.length
-                  ? `${t.name} can’t be removed because it’s used by ${t.used_by.join(', ')}.`
-                  : `Remove ${t.name} from this project? The table in Postgres stays as it is.`}
-                <div className="row">
-                  {t.used_by.length === 0 && <button disabled={blocked} onClick={() => remove(t.name)}>Remove table</button>}
-                  <button onClick={() => setRemoving(null)}>{t.used_by.length ? 'OK' : 'Keep it'}</button>
-                </div>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-
       {!form && !found && (
         <div className="row">
           {connection && <button disabled={blocked} onClick={choose}>Add tables</button>}
@@ -190,6 +167,30 @@ export default function DatabaseTables({ connection, tables, disabled, onChanged
       )}
       {busy && <p className="muted" role="status">{busy}</p>}
       {message && <div className={`notice ${message.kind}`} role="status">{message.text}</div>}
+      <ul className="seeds">
+        {tables.map((t) => (
+          <li key={t.name}>
+            <div className="row" role="group" aria-label={t.name}>
+              {t.name} <span>{t.copy ? `${describe(t.copy)}, copied ${when(t.copy.copied_at)}` : 'no copy on this computer yet'}</span>
+              <div className="end row">
+                <button disabled={blocked || !connection} onClick={() => refresh(t)}>{t.copy ? 'Refresh copy' : 'Get copy'}</button>
+                <button disabled={blocked} onClick={() => setRemoving(t.name)}>Remove</button>
+              </div>
+            </div>
+            {removing === t.name && (
+              <div className="notice warn" role="status">
+                {t.used_by.length
+                  ? `${t.name} can’t be removed because it’s used by ${t.used_by.join(', ')}.`
+                  : `Remove ${t.name} from this project? The table in Postgres stays as it is.`}
+                <div className="row">
+                  {t.used_by.length === 0 && <button disabled={blocked} onClick={() => remove(t.name)}>Remove table</button>}
+                  <button onClick={() => setRemoving(null)}>{t.used_by.length ? 'OK' : 'Keep it'}</button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
     </>
   )
 }

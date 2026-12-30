@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, downloadTable, keepAsText } from './api.js'
 
 const LABELS = { success: 'Built', pass: 'Passed', error: 'Failed', warn: 'Warning', skipped: 'Skipped' }
@@ -8,7 +8,7 @@ export default function Results({ run, onRebuild, title = 'Results', failures = 
   const [previewError, setPreviewError] = useState('')
 
   if (run.state === 'running') {
-    return <section aria-live="polite"><h2>{title}</h2><p>dbt is running…</p></section>
+    return <section><h2>{title}</h2><p>dbt is running…</p></section>
   }
 
   async function show(id) {
@@ -23,57 +23,78 @@ export default function Results({ run, onRebuild, title = 'Results', failures = 
 
   const canRebuild = !run.full_refresh
   const outcome = describe(run)
+  const fine = (r) => ['success', 'pass'].includes(r.status) && !r.problem && !r.can_show
+  const attention = run.results.filter((r) => !fine(r))
+  const tables = run.results.filter((r) => fine(r) && r.type !== 'test')
+  const checks = run.results.filter((r) => fine(r) && r.type === 'test')
+  const allGood = !attention.length && !run.problems.length
+  const line = (r) => (
+    <div className="item" key={r.id}>
+      <div className="row">
+        <span className={`status ${r.status}`}>{LABELS[r.status] ?? r.status}</span>
+        <strong>{r.name}</strong>
+        <span className="muted">{r.type === 'test' ? 'check' : r.type}</span>
+        {r.can_preview && <button className="end" aria-label={`View rows of ${r.name}`} aria-pressed={preview?.id === r.id} onClick={() => show(r.id)}>View rows</button>}
+      </div>
+      {r.problem && <Problem problem={r.problem} seed={r.name} onRebuild={canRebuild && onRebuild} />}
+      {r.can_show && <FailingRows path={failures + encodeURIComponent(r.id)} />}
+      {r.status === 'skipped' && (
+        <p className="muted">
+          {r.blocked_by?.length ? `Not built because ${r.blocked_by.join(' and ')} failed.`
+            : r.blocked_by_checks?.length ? `Not built because a check on ${r.blocked_by_checks.join(' and ')} didn’t pass.`
+            : 'Not built because something it depends on failed.'}
+        </p>
+      )}
+    </div>
+  )
+
   return (
-    <section aria-live="polite">
-      <h2>{title}</h2>
-      <p className={`notice ${outcome.kind}`}>{outcome.text} in {run.seconds} s{counts(run.results)}.</p>
-      <p className="muted">Started {new Date(run.started_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</p>
+    <section className={preview ? 'fill split' : ''}>
+      <div className="pane">
+        <h2>{title}</h2>
+        <p className={`notice ${outcome.kind}`}>{outcome.text} in {run.seconds} s{counts(run.results)}.</p>
+        <p className="muted">Started {new Date(run.started_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</p>
+        {previewError && <p className="notice bad" role="alert">{previewError}</p>}
 
-      {run.problems.map((p, i) => (
-        <div className="item" key={i}>
-          {p.file && <code>{p.file}{p.line ? `, line ${p.line}` : ''}</code>}
-          <Problem problem={p} onRebuild={canRebuild && onRebuild} />
-        </div>
-      ))}
-
-      {run.results.map((r) => (
-        <div className="item" key={r.id}>
-          <div className="row">
-            <span className={`status ${r.status}`}>{LABELS[r.status] ?? r.status}</span>
-            <strong>{r.name}</strong>
-            <span className="muted">{r.type === 'test' ? 'check' : r.type}</span>
-            {r.can_preview && <button className="end" onClick={() => show(r.id)}>View rows</button>}
+        {run.problems.map((p, i) => (
+          <div className="item" key={i}>
+            {p.file && <code>{p.file}{p.line ? `, line ${p.line}` : ''}</code>}
+            <Problem problem={p} onRebuild={canRebuild && onRebuild} />
           </div>
-          {r.problem && <Problem problem={r.problem} seed={r.name} onRebuild={canRebuild && onRebuild} />}
-          {r.can_show && <FailingRows path={failures + encodeURIComponent(r.id)} />}
-          {r.status === 'skipped' && (
-            <p className="muted">
-              {r.blocked_by?.length ? `Not built because ${r.blocked_by.join(' and ')} failed.`
-                : r.blocked_by_checks?.length ? `Not built because a check on ${r.blocked_by_checks.join(' and ')} didn’t pass.`
-                : 'Not built because something it depends on failed.'}
-            </p>
-          )}
-        </div>
-      ))}
+        ))}
+        {attention.map(line)}
 
-      {previewError && <p className="notice bad" role="alert">{previewError}</p>}
+        {/* What worked is folded away when something else needs attention. */}
+        {tables.length > 0 && (
+          <details className="group" open={allGood}>
+            <summary>{tables.length} {tables.length === 1 ? 'table' : 'tables'} built</summary>
+            {tables.map(line)}
+          </details>
+        )}
+        {checks.length > 0 && (
+          <details className="group">
+            <summary>{checks.length} {checks.length === 1 ? 'check' : 'checks'} passed</summary>
+            {checks.map(line)}
+          </details>
+        )}
+        {run.log && <details className="group"><summary>Full dbt output</summary><pre>{run.log}</pre></details>}
+      </div>
       {preview && <Preview key={preview.id} table={preview} onClose={() => setPreview(null)} />}
-
-      {run.log && <details><summary>Full dbt output</summary><pre>{run.log}</pre></details>}
     </section>
   )
 }
 
 // A check that found bad rows isn't a broken build, but one that couldn't run is.
-function describe(run) {
-  if (run.ok) return { kind: 'good', text: 'The build succeeded' }
+export function describe(run) {
+  if (run.ok) return { kind: 'good', short: 'Build succeeded', text: 'The build succeeded' }
   const checks = run.results.filter((r) => r.can_show && r.status === 'error').length
   const broken = run.problems.some((p) => p.level !== 'warn') || run.results.some((r) => !r.can_show && r.status === 'error')
-  if (!checks || broken) return { kind: 'bad', text: 'The build failed' }
+  if (!checks || broken) return { kind: 'bad', short: 'Build failed', text: 'The build failed' }
   const found = `${checks} ${checks === 1 ? 'check' : 'checks'} found problems`
   const missing = run.results.filter((r) => r.type !== 'test' && r.status === 'skipped').length
   return {
     kind: 'warn',
+    short: found,
     text: missing ? `${found}, so ${missing} ${missing === 1 ? 'table wasn’t' : 'tables weren’t'} built. Finished` : `Everything was built, but ${found}. Finished`,
   }
 }
@@ -162,8 +183,12 @@ function Preview({ table, onClose }) {
     }
   }
 
+  // On a narrow window it isn't beside the list, so bring it into view.
+  const top = useRef(null)
+  useEffect(() => { top.current.scrollIntoView({ block: 'nearest' }) }, [])
+
   return (
-    <div className="preview">
+    <div className="pane preview rows" ref={top} role="region" aria-label={`Rows of ${table.name}`}>
       <div className="row">
         <h3>{table.name}</h3>
         <span className="muted">{table.truncated ? `First ${table.rows.length} rows. Downloads include every row.` : `${table.rows.length} ${table.rows.length === 1 ? 'row' : 'rows'}`}</span>

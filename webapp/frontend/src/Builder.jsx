@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { api, createModel, deleteModel, previewModel, swapModel, updateModel } from './api.js'
 import Filters from './Filters.jsx'
 import ModelList from './ModelList.jsx'
@@ -12,7 +12,7 @@ const FAILURES = {
 const BLANK = { keep: true, trim: false, case: '', not_null: false, unique: false, accepted: false, values: '', total: '', period: '' }
 const CHECKS = { not_null: 'No blanks', unique: 'No duplicates', accepted: 'Only these values' }
 
-export default function Builder({ disabled, onChanged }) {
+export default function Builder({ disabled, onChanged, onCount }) {
   const [tables, setTables] = useState(null) // null while the form is closed
   const [source, setSource] = useState('')
   const [name, setName] = useState('')
@@ -26,6 +26,7 @@ export default function Builder({ disabled, onChanged }) {
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(null)
   const [editing, setEditing] = useState(null) // the saved model being changed
+  const side = useRef(null)
   const blocked = disabled || busy
 
   const loadSaved = useCallback(
@@ -33,6 +34,7 @@ export default function Builder({ disabled, onChanged }) {
     [],
   )
   useEffect(() => { loadSaved() }, [loadSaved, disabled]) // again after each build
+  useEffect(() => { if (saved) onCount(saved.models.length) }, [saved, onCount])
 
   async function attempt(work) {
     setBusy(true)
@@ -173,6 +175,12 @@ export default function Builder({ disabled, onChanged }) {
     })),
   })
 
+  // On a narrow window the preview isn't beside the form, so bring it into view.
+  const look = () => attempt(async () => {
+    setPreview(await previewModel(model()))
+    side.current?.scrollIntoView({ block: 'nearest' })
+  })
+
   const save = () => attempt(async () => {
     const result = await (editing ? updateModel : createModel)(model())
     setTables(null)
@@ -188,20 +196,22 @@ export default function Builder({ disabled, onChanged }) {
       <section>
         <h2>Models</h2>
         <p className="muted">Make a tidied copy of a table, or combine two: pick columns, clean them up and add checks.</p>
-        {saved && <ModelList saved={saved} disabled={blocked} onEdit={edit} onDelete={remove} onSwap={swap} />}
         <button disabled={blocked} onClick={open}>New model</button>
         {note}
+        {saved && <ModelList saved={saved} disabled={blocked} onEdit={edit} onDelete={remove} onSwap={swap} />}
       </section>
     )
   }
 
   return (
-    <section>
+    <section className="fill">
       <h2>{editing ? `Edit ${editing.name}` : 'New model'}</h2>
       {editing?.used_by.length > 0 && (
         <p className="muted">Used by {editing.used_by.join(', ')}. Renaming or removing a column here may break {editing.used_by.length === 1 ? 'it' : 'them'}.</p>
       )}
-      <fieldset disabled={blocked}>
+      <div className={`split${summary ? ' wide' : ''}`}>
+        <fieldset className="pane" disabled={blocked}>
+        <div className="fields">
         <label className="field">
           Start from
           <select value={source} onChange={(e) => pick(e.target.value)}>
@@ -225,6 +235,11 @@ export default function Builder({ disabled, onChanged }) {
                 {tables.filter((t) => t.id !== source).map((t) => <option key={t.id} value={t.id}>{t.name} ({t.type})</option>)}
               </select>
             </label>
+          </>
+        )}
+        </div>
+        {source && (
+          <>
             {join && (
               <>
                 <p className="muted">Choose the column that holds the same thing in both tables, such as a customer number.</p>
@@ -272,29 +287,37 @@ export default function Builder({ disabled, onChanged }) {
                 </>
               )}
             </div>
-            {columns.map((c, i) => (
-              <Fragment key={`${c.table} ${c.source}`}>
-                {join && (i === 0 || columns[i - 1].table !== c.table) && (
-                  <h3 className="table-name">From {tableName(c.table === 'main' ? source : join.source)}</h3>
-                )}
-                <ColumnChoices column={c} summary={summary} label={c.table === 'main' ? c.source : `${tableName(join.source)} ${c.source}`} onChange={(values) => change(i, values)} />
-              </Fragment>
-            ))}
+            <table className="columns">
+              <thead>
+                <tr>
+                  <th scope="col">Column</th>
+                  <th scope="col">Name</th>
+                  {summary && <th scope="col">Use it to</th>}
+                  <th scope="col">Trim spaces</th>
+                  <th scope="col">Letters</th>
+                  {Object.values(CHECKS).map((text) => <th scope="col" key={text}>{text}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {columns.map((c, i) => (
+                  <Fragment key={`${c.table} ${c.source}`}>
+                    {join && (i === 0 || columns[i - 1].table !== c.table) && (
+                      <tr><th scope="rowgroup" colSpan="9" className="table-name">From {tableName(c.table === 'main' ? source : join.source)}</th></tr>
+                    )}
+                    <ColumnChoices column={c} summary={summary} label={c.table === 'main' ? c.source : `${tableName(join.source)} ${c.source}`} onChange={(values) => change(i, values)} />
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
           </>
         )}
-
-        <div className="row item">
-          {source && <button onClick={() => attempt(async () => setPreview(await previewModel(model())))}>Preview</button>}
-          {source && <button className="primary" disabled={!preview} onClick={save}>{editing ? 'Save changes' : 'Save model'}</button>}
-          <button onClick={() => { setTables(null); setMessage(null) }}>Cancel</button>
-          {source && !preview && <span className="muted">Preview it first, then save.</span>}
-        </div>
-      </fieldset>
-      {note}
-
-      {preview && (
-        <div className="preview">
-          <h3>Preview</h3>
+        </fieldset>
+        {source && (
+          <div className="pane preview" ref={side} role="region" aria-label="Preview">
+            <h3>Preview</h3>
+            {!preview && <p className="muted">Click “Preview” to see the rows and check your choices here.</p>}
+            {preview && (
+              <>
           {preview.join && <JoinEffect join={preview.join} summary={preview.summary} filtered={preview.filters} />}
           {preview.filters && (
             <p className={preview.filters.after ? '' : 'warn'}>
@@ -316,8 +339,22 @@ export default function Builder({ disabled, onChanged }) {
           <Rows table={preview} />
           {preview.truncated && <p className="muted">First {preview.rows.length} rows</p>}
           <details open><summary>SQL</summary><pre>{preview.sql}</pre></details>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      {note}
+      <div className="actions">
+      <fieldset disabled={blocked}>
+        <div className="row">
+          {source && <button onClick={look}>Preview</button>}
+          {source && <button className="primary" disabled={!preview} onClick={save}>{editing ? 'Save changes' : 'Save model'}</button>}
+          <button onClick={() => { setTables(null); setMessage(null) }}>Cancel</button>
+          {source && !preview && <span className="muted">Preview it first, then save.</span>}
         </div>
-      )}
+      </fieldset>
+      </div>
     </section>
   )
 }
@@ -377,54 +414,51 @@ function used(c, use) {
 const firstUse = (c) => (c.kind === 'number' && /(^|_)id$/.test(c.tidy) ? '' : USES[c.kind][0][0])
 
 function ColumnChoices({ column: c, summary, label, onChange }) {
-  const tick = (key, label) => (
-    <label key={key}>
-      <input type="checkbox" checked={c[key]} onChange={(e) => onChange({ [key]: e.target.checked })} /> {label}
-    </label>
+  const tick = (key, text) => (
+    <td key={key}>
+      {c.keep && <input type="checkbox" aria-label={`${label}: ${text}`} checked={c[key]} onChange={(e) => onChange({ [key]: e.target.checked })} />}
+    </td>
   )
   return (
-    <div className="item" role="group" aria-label={label}>
-      <div className="row">
-        <label>
-          <input type="checkbox" checked={c.keep} onChange={(e) => onChange({ keep: e.target.checked, ...(summary && e.target.checked ? used(c, firstUse(c)) : {}) })} /> <strong>{c.source}</strong>
-        </label>
-        {c.keep && (
-          <label className="end">
-            Name <input type="text" size="18" value={c.name} onChange={(e) => onChange({ name: e.target.value })} />
+    <>
+      <tr className={c.keep ? '' : 'left-out'}>
+        <th scope="row">
+          <label>
+            <input type="checkbox" checked={c.keep} onChange={(e) => onChange({ keep: e.target.checked, ...(summary && e.target.checked ? used(c, firstUse(c)) : {}) })} /> {c.source}
           </label>
+        </th>
+        <td>{c.keep && <input type="text" size="12" aria-label={`${label}: Name`} value={c.name} onChange={(e) => onChange({ name: e.target.value })} />}</td>
+        {summary && (
+          <td>
+            {c.keep && (
+              <select aria-label={`${label}: Use it to`} value={c.period ? `:${c.period}` : c.total} onChange={(e) => onChange(used(c, e.target.value))}>
+                {USES[c.kind].map(([use, text]) => <option key={use} value={use}>{text}</option>)}
+              </select>
+            )}
+          </td>
         )}
-      </div>
-      {c.keep && summary && (
-        <div className="row choices">
-          <span className="muted">Use it to</span>
-          <select aria-label="Use it to" value={c.period ? `:${c.period}` : c.total} onChange={(e) => onChange(used(c, e.target.value))}>
-            {USES[c.kind].map(([use, text]) => <option key={use} value={use}>{text}</option>)}
-          </select>
-        </div>
-      )}
-      {c.keep && c.text && (
-        <div className="row choices">
-          <span className="muted">Clean up</span>
-          {tick('trim', 'Trim spaces')}
-          <select aria-label="Letter case" value={c.case} onChange={(e) => onChange({ case: e.target.value })}>
-            <option value="">Leave letters as they are</option>
-            <option value="upper">UPPER CASE</option>
-            <option value="lower">lower case</option>
-          </select>
-        </div>
-      )}
-      {c.keep && (
-        <div className="row choices">
-          <span className="muted">Check</span>
-          {Object.entries(CHECKS).map(([key, label]) => tick(key, label))}
-        </div>
-      )}
+        {c.text ? tick('trim', 'Trim spaces') : <td />}
+        <td>
+          {c.keep && c.text && (
+            <select aria-label={`${label}: Letters`} value={c.case} onChange={(e) => onChange({ case: e.target.value })}>
+              <option value="">As they are</option>
+              <option value="upper">UPPER CASE</option>
+              <option value="lower">lower case</option>
+            </select>
+          )}
+        </td>
+        {Object.entries(CHECKS).map(([key, text]) => tick(key, text))}
+      </tr>
       {c.keep && c.accepted && (
-        <label className="field">
-          Allowed values, one per line
-          <textarea rows="3" value={c.values} onChange={(e) => onChange({ values: e.target.value })} />
-        </label>
+        <tr>
+          <td colSpan="9">
+            <label className="field">
+              Allowed values for {c.source}, one per line
+              <textarea rows="3" value={c.values} onChange={(e) => onChange({ values: e.target.value })} />
+            </label>
+          </td>
+        </tr>
       )}
-    </div>
+    </>
   )
 }

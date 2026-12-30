@@ -60,6 +60,7 @@ Tests of building in Postgres also need dbt Core, which the page can install.
 - Error wording lives in `backend/errors.py`. Unrecognised errors show dbt's own text.
 - `.studio/` holds the last result and one earlier version of each changed or deleted seed or model, for Undo.
   Delete `.studio/deleted/` to remove deleted seeds from this computer for good.
+- Each section of the page has its own address, such as `#models`. They all stay loaded, so a half-finished form isn't lost.
 - "How tables connect" is worked out from the files and dbt's manifest, so it includes models that aren't built yet.
 - "Show these rows" on a failed check runs dbt's own compiled SQL, read-only, to find them.
 - Downloads hold the whole table. Excel keeps 15 digits, so longer numbers are written as text.

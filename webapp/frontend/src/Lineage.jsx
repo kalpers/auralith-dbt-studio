@@ -21,16 +21,23 @@ export default function Lineage({ changes, results }) {
 
   const { places, lines, width, height } = useMemo(() => arrange(tables), [tables])
   if (error) return <section><h2>How tables connect</h2><p className="notice bad" role="alert">{error}</p></section>
-  if (!tables.length) return null
+  if (!tables.length) return <section><h2>How tables connect</h2><p className="muted">There are no tables yet. Add a file in Data to start.</p></section>
 
   const chosen = tables.find((t) => t.name === selected)
   const related = chosen && connected(tables, chosen.name)
   const usedBy = chosen ? tables.filter((t) => t.uses.includes(chosen.name)).map((t) => t.name) : []
 
   return (
-    <section>
+    <section className="fill">
       <h2>How tables connect</h2>
       <p className="muted">Data flows from left to right. Choose a table to see what feeds it and what depends on it.</p>
+      {chosen && (
+        <p role="status">
+          <strong>{chosen.name}</strong>{' '}
+          {chosen.type === 'missing' ? 'isn’t in the project.' : chosen.uses.length ? `reads from ${list(chosen.uses)}.` : 'doesn’t read from another table.'}{' '}
+          {usedBy.length ? `It feeds ${list(usedBy)}.` : 'Nothing else uses it.'}
+        </p>
+      )}
       <div className="scroll">
         <div className="lineage" style={{ width, height }}>
           <svg width={width} height={height} aria-hidden="true">
@@ -58,13 +65,6 @@ export default function Lineage({ changes, results }) {
           })}
         </div>
       </div>
-      {chosen && (
-        <p role="status">
-          <strong>{chosen.name}</strong>{' '}
-          {chosen.type === 'missing' ? 'isn’t in the project.' : chosen.uses.length ? `reads from ${list(chosen.uses)}.` : 'doesn’t read from another table.'}{' '}
-          {usedBy.length ? `It feeds ${list(usedBy)}.` : 'Nothing else uses it.'}
-        </p>
-      )}
     </section>
   )
 }

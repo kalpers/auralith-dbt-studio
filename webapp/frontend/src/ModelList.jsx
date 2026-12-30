@@ -12,13 +12,13 @@ export default function ModelList({ saved, disabled, onEdit, onDelete, onSwap })
             <div className="row" role="group" aria-label={m.name}>
               {m.name} <span>from {m.source}</span>
               {m.problem ? <span>{m.problem}, so it can’t be changed here</span> : (
-                <>
+                <div className="end row">
                   <button disabled={disabled} onClick={() => onEdit(m)}>Edit</button>
                   {m.other_version && (
                     <button disabled={disabled} onClick={() => onSwap(m.name)}>{m.other_version === 'undo' ? 'Undo change' : 'Redo change'}</button>
                   )}
                   <button disabled={disabled} onClick={() => setAsking(m.name)}>Delete</button>
-                </>
+                </div>
               )}
             </div>
             {asking === m.name && (

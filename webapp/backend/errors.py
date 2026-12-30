@@ -96,7 +96,7 @@ RULES = [
     (r"Table with name (.+?) does not exist", lambda m, raw: problem(
         f"The table “{m[1]}” doesn't exist", "The project reads from a table that isn't in the database.",
         "If it should come from a CSV, upload the file with exactly that name. If it's a table from Postgres, click "
-        "“Get copy” under “Database tables”.",
+        "“Get copy” in Data, under “Database tables”.",
         sql="For another model or seed, use {{ ref('name') }} so dbt builds it first.")),
     # The next few are from Postgres.
     (r"column \"(.+?)\" of relation \"(.+?)\" does not exist", lambda m, raw: problem(
@@ -109,7 +109,7 @@ RULES = [
         sql="For another model or seed, use {{ ref('name') }} so dbt builds it first.")),
     (r"column (?:\"(.+?)\"|(\S+)) does not exist", lambda m, raw: problem(
         f"There is no column called “{m[1] or m[2]}” in Postgres", "The project asks for a column that its source table doesn't have.",
-        "If the table has changed in Postgres, click “Refresh copy” under “Database tables”, then correct the models that use it.",
+        "If the table has changed in Postgres, click “Refresh copy” in Data, under “Database tables”, then correct the models that use it.",
         sql="Postgres treats capitals as part of a name, so check those too.")),
     (r"permission denied for \w+ (\S+)", lambda m, raw: problem(
         f"The login isn't allowed to use “{m[1]}”", "Postgres refused, so nothing was changed there.",
@@ -153,7 +153,7 @@ RULES = [
         "To change the heading on this page, edit dbt_studio/title.txt instead.")),
     (r"Nothing to do\. Try checking your model configs", lambda m, raw: problem(
         "There is nothing to build yet", "The project has no seeds or models.",
-        "Upload a CSV or Excel file above, then build again.")),
+        "Upload a CSV or Excel file in Data, then build again.")),
     (r"(?:YAML error: |Error reading \S+: )(.+)", lambda m, raw: problem(
         "A settings file has a formatting mistake", "dbt couldn't read one of the project's .yml files.",
         "This isn't caused by your CSV. Undo the last change to that file, or ask whoever wrote it.",

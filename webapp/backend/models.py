@@ -135,7 +135,7 @@ def _node(project: Project, unique_id: str) -> dict:
     if unique_id.startswith("source."):
         node = database.nodes(project).get(unique_id)
         if not node:
-            raise ProjectError(f"“{database.label(unique_id)}” is no longer in the project. Add it again under “Database tables”.")
+            raise ProjectError(f"“{database.label(unique_id)}” is no longer in the project. Add it again in Data, under “Database tables”.")
         return node
     manifest = project.read_artifact("manifest.json")
     node = (manifest.get("nodes") or {}).get(current_id(project, unique_id)) or {}
@@ -158,7 +158,7 @@ def _describe(connection, node: dict) -> dict[str, str]:
         return {c[0]: c[1] for c in connection.execute(f"describe {node['relation_name']}").fetchall()}
     except duckdb.Error:
         if "expressions" in node:
-            raise ProjectError(f"There is no copy of “{node['name']}” on this computer yet. Click “Get copy” under “Database tables”.")
+            raise ProjectError(f"There is no copy of “{node['name']}” on this computer yet. Click “Get copy” in Data, under “Database tables”.")
         raise ProjectError(f"“{node['name']}” hasn't been built yet. Run a build first.")
 
 
