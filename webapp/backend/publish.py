@@ -21,6 +21,7 @@ from . import library
 from .excel import table_name
 from .project import SHARED, Project, ProjectError
 from .seeds import write_file
+from .sources import PREFIX
 
 NETWORK_SECONDS = 300  # long enough to sign in when Git asks
 FOLDERS = {"seed-paths": "seeds", "model-paths": "models", "snapshot-paths": "snapshots", "test-paths": "tests",
@@ -153,7 +154,7 @@ def _items(project: Project, files: dict[str, dict]) -> list[dict]:
             "state": states.pop() if len(states) == 1 else "ready" if states == {"ready", "waiting"} else "conflict",
             "files": group["files"],
         })
-    return sorted(items, key=lambda i: ({"seed": 0, "model": 1}.get(i["kind"], 2), i["name"].lower()))
+    return sorted(items, key=lambda i: ({"seed": 0, "database table": 1, "model": 2}.get(i["kind"], 3), i["name"].lower()))
 
 
 def _item(project: Project, path: str, models: set[str]) -> tuple[str, str]:
@@ -168,6 +169,8 @@ def _item(project: Project, path: str, models: set[str]) -> tuple[str, str]:
     if inside["model-paths"]:
         if suffix in {".sql", ".py"}:
             return "model", stem
+        if suffix == ".yml" and stem.startswith(PREFIX) and "." in stem:
+            return "database table", stem.removeprefix(PREFIX)
         if suffix == ".yml" and stem.startswith("_"):
             return "model", stem[1:]
     if path.startswith(SHARED + "/") and suffix == ".json":
@@ -178,7 +181,7 @@ def _item(project: Project, path: str, models: set[str]) -> tuple[str, str]:
 def _check_needs(project: Project, items: list[dict], picked: list[dict]):
     chosen = {i["id"] for i in picked}
     missing = {i["name"].lower(): i["name"] for i in items
-               if i["id"] not in chosen and i["action"] == "added" and i["kind"] in {"seed", "model"}}
+               if i["id"] not in chosen and i["action"] == "added" and i["kind"] != "file"}
     parents = library.reads_from(project)
     for item in picked:
         names = [item["name"]] if item["kind"] != "file" else [Path(item["name"]).stem]

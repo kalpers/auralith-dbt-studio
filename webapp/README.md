@@ -21,6 +21,11 @@ Tests (real dbt runs, in temporary folders):
     .venv\Scripts\python -m pip install -r webapp\requirements-dev.txt
     .venv\Scripts\python -m pytest webapp
 
+The Postgres tests need a throwaway server, and are skipped without one:
+
+    docker run -d --rm --name studio-test -e POSTGRES_PASSWORD=temporary -p 127.0.0.1:55432:5432 postgres:17-alpine
+    $env:DBT_STUDIO_TEST_POSTGRES = "postgresql://postgres:temporary@127.0.0.1:55432/postgres"
+
 ## How it works
 
 - dbt always runs as a separate process, one build at a time.
@@ -41,6 +46,12 @@ Tests (real dbt runs, in temporary folders):
   spaces, and "is not" keeps blank rows.
 - A model can also be a summary: grouped columns, totals and a row count. Previews show numbers to 15 digits, as
   Excel does; the stored values aren't rounded.
+- "Database tables" are dbt sources, one file each: `models/_source_<schema>.<table>.yml`. The rows are copied into the
+  same schema and name in DuckDB, so the same SQL reads the copy here and the real table in production.
+- Postgres is read in a read-only session. Its address is in `.studio/postgres.json`, and the password in the computer's
+  password store (`keyring`). What was copied, and when, is in `.studio/copies.json`.
+- Column types without an equal in DuckDB, such as enums, `uuid` and `jsonb`, are read as text. `numeric` without a size
+  becomes a floating-point number in the copy.
 - Error wording lives in `backend/errors.py`. Unrecognised errors show dbt's own text.
 - `.studio/` holds the last result and one earlier version of each changed or deleted seed or model, for Undo.
   Delete `.studio/deleted/` to remove deleted seeds from this computer for good.

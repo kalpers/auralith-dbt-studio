@@ -52,7 +52,7 @@ export default function Lineage({ changes, results }) {
                 onClick={() => setSelected(selected === t.name ? null : t.name)}
               >
                 <span>{t.name}</span>
-                <span>{t.type === 'missing' ? '' : `${t.type}, `}<span className={status.kind}>{status.text}</span></span>
+                <span>{t.type === 'missing' ? '' : t.type}{t.type !== 'missing' && status.text ? ', ' : ''}<span className={status.kind}>{status.text}</span></span>
               </button>
             )
           })}
@@ -73,6 +73,7 @@ const list = (names) => new Intl.ListFormat('en').format(names)
 
 function statusOf(table, results) {
   if (table.type === 'missing') return { kind: 'bad', text: 'missing' }
+  if (table.type === 'database table') return { kind: '', text: '' }
   if (table.type === 'source') return { kind: '', text: 'from outside' }
   const own = results.find((r) => r.type === table.type && r.name === table.name)
   const checks = results.filter((r) => r.checks?.includes(table.name))

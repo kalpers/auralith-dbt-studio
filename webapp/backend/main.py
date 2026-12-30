@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import latest, library, models, publish, seed_bin
+from . import latest, library, models, postgres, publish, seed_bin, sources
 from .columns import keep_as_text
 from .download import TYPES, chunks, table_file
 from .excel import ChooseSheet
@@ -43,6 +43,15 @@ class Publication(BaseModel):
     version: str
     name: str = ""
     email: str = ""
+
+
+class Refresh(BaseModel):
+    rows: int | None = postgres.ROWS  # None copies them all
+
+
+class TableCopy(Refresh):
+    in_schema: str
+    name: str
 
 
 class DeleteOptions(BaseModel):
@@ -95,7 +104,35 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
                 for p in project.seed_files()
             ],
             "deleted_seeds": seed_bin.deleted(project),
+            "postgres": postgres.connection(project),
+            "database_tables": sources.listing(project, users),
         }
+
+    @app.post("/api/postgres")
+    def connect_postgres(login: postgres.Login):
+        return postgres.connect(project, login)
+
+    @app.post("/api/postgres/forget")
+    def forget_postgres():
+        postgres.forget(project)
+        return {}
+
+    @app.get("/api/postgres/tables")
+    def postgres_tables():
+        return postgres.available(project)
+
+    @app.post("/api/tables", status_code=201)
+    def add_table(table: TableCopy):
+        return postgres.copy(project, runner.exclusive(), table.in_schema, table.name, table.rows)
+
+    @app.post("/api/tables/{name}/refresh")
+    def refresh_table(name: str, options: Refresh):
+        return postgres.refresh(project, runner.exclusive(), name, options.rows)
+
+    @app.post("/api/tables/{name}/delete")
+    def remove_table(name: str):
+        with runner.exclusive():
+            return sources.remove(project, name, library.used_by(project).get(name.lower(), []))
 
     @app.post("/api/seeds")
     def upload(file: UploadFile, overwrite: bool = Form(False), sheet: str | None = Form(None)):

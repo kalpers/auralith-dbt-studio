@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, startBuild } from './api.js'
 import Seeds from './Seeds.jsx'
+import DatabaseTables from './DatabaseTables.jsx'
 import Builder from './Builder.jsx'
 import Lineage from './Lineage.jsx'
 import Publish from './Publish.jsx'
@@ -70,6 +71,13 @@ export default function App() {
       <section>
         <h2>Seeds</h2>
         {project && <Seeds seeds={project.seeds} deleted={project.deleted_seeds} disabled={running} onSaved={() => setChanges((n) => n + 1)} />}
+      </section>
+
+      <section>
+        <h2>Database tables</h2>
+        {project && (
+          <DatabaseTables connection={project.postgres} tables={project.database_tables} disabled={running} onChanged={() => setChanges((n) => n + 1)} />
+        )}
       </section>
 
       <section>

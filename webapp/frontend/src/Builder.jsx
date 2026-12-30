@@ -117,7 +117,7 @@ export default function Builder({ disabled, onChanged }) {
     setFilters(filters.filter((f) => f.table === 'main'))
     setColumns(main)
     if (!id) return
-    const other = tableName(id)
+    const other = shortName(id)
     const found = await load(id, 'join')
     const { left, right } = guessMatch(main, found, other)
     const taken = new Set(main.map((c) => c.name.toLowerCase()))
@@ -141,13 +141,15 @@ export default function Builder({ disabled, onChanged }) {
   }
 
   const tableName = (id) => tables.find((t) => t.id === id)?.name ?? ''
+  // Fit to use in a new name: sales.order lines becomes order_lines.
+  const shortName = (id) => tableName(id).split('.').pop().replace(/\W+/g, '_')
   const changeJoin = (values) => { setJoin({ ...join, ...values }); setPreview(null) }
 
   const pick = (id) => attempt(async () => {
     choose('')
     if (!id) return
     choose(id, await load(id, 'main'))
-    if (!editing) setName(`${tableName(id).replace(/^stg_/i, '')}_clean`)
+    if (!editing) setName(`${shortName(id).replace(/^stg_/i, '')}_clean`)
   })
 
   // Any change makes the preview out of date, and only a previewed model can be saved.

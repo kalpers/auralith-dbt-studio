@@ -27,6 +27,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .seeds { list-style: none; margin: 0 0 12px; padding: 0; }
 .seeds li + li { margin-top: 6px; }
+.pick { max-height: 320px; overflow: auto; }
 .drop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 16px; border: 1px dashed var(--line); border-radius: 6px; }
 .drop.over { border-color: var(--accent); }
 .notice { margin: 12px 0; font-weight: 500; }
@@ -48,7 +49,7 @@ th, td { padding: 6px 16px 6px 0; text-align: left; border-bottom: 1px solid var
 th { position: sticky; top: 0; background: var(--bg); }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
 td em { color: var(--muted); }
-input:is([type=text], [type=number], [type=date]), select, textarea { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); max-width: 100%; }
+input:is([type=text], [type=password], [type=number], [type=date]), select, textarea { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); max-width: 100%; }
 .field { display: block; margin: 12px 0; }
 .field > :is(input, select, textarea) { display: block; margin-top: 4px; }
 .choices { margin-top: 8px; }

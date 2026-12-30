@@ -95,7 +95,8 @@ RULES = [
         sql="If the CSV is right, correct the column name in the model.")),
     (r"Table with name (.+?) does not exist", lambda m, raw: problem(
         f"The table “{m[1]}” doesn't exist", "The project reads from a table that isn't in the database.",
-        "If it should come from a CSV, upload the file with exactly that name.",
+        "If it should come from a CSV, upload the file with exactly that name. If it's a table from Postgres, click "
+        "“Get copy” under “Database tables”.",
         sql="For another model or seed, use {{ ref('name') }} so dbt builds it first.")),
     (r"No function matches the given name and argument types '(.+?)'", lambda m, raw: problem(
         "A column holds the wrong kind of value",

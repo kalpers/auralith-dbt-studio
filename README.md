@@ -1,6 +1,6 @@
 # Auralith dbt Studio
 
-Turn spreadsheets into clean, checked tables, without the command line, Git or YAML.
+Turn spreadsheets and database tables into clean, checked tables, without the command line, Git or YAML.
 
 dbt Studio is a web page that runs on your own computer. You upload CSV or Excel files, tidy and combine them by
 choosing options, and download the results. Behind the page, [dbt](https://www.getdbt.com/) does the work and
@@ -10,6 +10,7 @@ choosing options, and download the results. Behind the page, [dbt](https://www.g
 
 - **Upload** CSV and Excel files. Problems such as a title above the table or a repeated column name are explained
   in plain English.
+- **Start from Postgres tables** as well. They're copied to your computer, and the database is only read.
 - **Tidy** a table: choose and rename columns, trim spaces and change capitals.
 - **Combine** two tables, **filter** rows, and **summarize** with groups and totals.
 - **Check** the data for blanks, duplicates and unexpected values, and see the rows that fail.
@@ -43,6 +44,18 @@ The page opens in your browser. Keep the black window open while you work, and c
 5. **Click View rows**, then **Download for Excel** or **Download CSV**.
 6. **Share your work** with **Review and publish**. Tick the changes, describe them and click **Publish**, then open the
    pull request on GitHub. After it's merged, click **Get latest**, which also brings down other people's work. This needs [Git](https://git-scm.com) and a project you got with `git clone`, not a ZIP.
+
+## Use tables from Postgres
+
+1. Under **Database tables**, click **Connect to Postgres**. Enter the details, or paste a whole `postgres://` address
+   as the server. Use a login that can only read.
+2. Click **Add tables**, tick the ones you need and click **Copy tables**. Large tables are cut off at the number of
+   rows you choose, so totals on your computer can be lower than the real ones.
+3. Click **New model** and start from a copied table. You don't need to build first.
+4. Click **Refresh copy** when you want newer data, then build again.
+
+In production, your models read the real tables, so they must be in the same database that production builds in. Dates
+with a time zone are read in UTC everywhere, so a sale falls on the same day here and in production.
 
 ## Try it with the sample shop
 
@@ -87,6 +100,8 @@ see [deploy/README.md](deploy/README.md).
 - **Column names are tidied when you upload**, so "Customer Name" becomes `customer_name`. Your original file isn't changed.
 - **Your data stays on your computer.** The page isn't open to other computers. Setup and the first build need the
   internet to download software.
+- **Copied database tables never go to GitHub**, only their names, columns and types. The password is kept in
+  Windows Credential Manager, not in the project.
 - **Uploaded files can end up on GitHub.** Files in `seeds` are part of the project, so publishing
   uploads them, and they stay in its history even if you delete them later. Leave private data out of what you publish.
 - **Deleted seeds are kept** in `.studio\deleted` so you can bring them back. Delete that folder to remove them for good.

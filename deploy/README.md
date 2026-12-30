@@ -27,6 +27,13 @@ grant usage on schema analytics to readers;
 alter default privileges for role dbt_studio in schema analytics grant select on tables to readers;
 ```
 
+If your models start from tables in this database, let the login read them too. Do this for each schema they're in:
+
+```sql
+grant usage on schema sales to dbt_studio;
+grant select on all tables in schema sales to dbt_studio;
+```
+
 Don't use a schema that holds anything else. dbt replaces tables there that have the same names as yours.
 
 ## 2. Add the connection details to GitHub
@@ -58,6 +65,8 @@ To try it, open the **Actions** tab, choose **dbt production**, then **Run workf
 
 ## Good to know
 
+- **Checks on GitHub can't see your database.** They use empty tables with the same columns, which finds mistakes in the
+  SQL but not in the data. The production build checks the real data.
 - **A seed's columns changed?** The production run will fail. Choose **Run workflow** and tick **Rebuild from scratch**.
   This also recreates incremental tables, so any history kept only in them is lost.
 - **A check failed in production?** Tables that depend on the failing one aren't updated, but others may already be.

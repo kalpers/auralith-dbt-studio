@@ -16,10 +16,13 @@ from . import models
 from .models import Model
 from .project import SHARED, Project, ProjectError
 from .seeds import NAME, write_file
+from .sources import label
+from .sources import tables as database_tables
 
 VERSION = 1
 JINJA_COMMENT = re.compile(r"\{#.*?#\}", re.S)
 REF = re.compile(r"\bref\(\s*(?:['\"][^'\"]+['\"]\s*,\s*)?['\"]([^'\"]+)['\"]")
+SOURCE = re.compile(r"\bsource\(\s*['\"]([^'\"]+)['\"]\s*,\s*['\"]([^'\"]+)['\"]")
 CODE_FOLDERS = {"model-paths": "models", "snapshot-paths": "snapshots", "test-paths": "tests", "analysis-paths": "analyses"}
 
 
@@ -32,7 +35,7 @@ def listing(project: Project) -> dict:
     for name, recipe in sorted(recipes.items()):
         found.append({
             "name": recipe["model"]["name"],
-            "source": " and ".join(s.split(".")[-1] for s in _sources(recipe["model"])),
+            "source": " and ".join(label(s) for s in _sources(recipe["model"])),
             "problem": _difference(project, recipe),
             "used_by": _users(parents, name),
             "other_version": _kept_kind(project, name),
@@ -136,8 +139,13 @@ def lineage(project: Project) -> list[dict]:
     for node in (manifest.get("nodes") or {}).values():
         if node.get("resource_type") == "snapshot" and (project.root / (node.get("original_file_path") or "?")).is_file():
             found[node["name"].lower()] = (node["name"], "snapshot")
+    for table in database_tables(project).values():
+        name = f"{table['schema']}.{table['table']}"
+        found[name.lower()] = (name, "database table")
     for source in (manifest.get("sources") or {}).values():
-        found[_source_name(source).lower()] = (_source_name(source), "source")
+        name = _source_name(source)
+        if name.lower() not in found and (project.root / (source.get("original_file_path") or "?")).is_file():
+            found[name.lower()] = (name, "source")
 
     parents = _parents(project, _recipes(project))
     tables = []
@@ -303,7 +311,8 @@ def _read_kept(project: Project, kind: str, name: str) -> dict | None:
 
 def _refs(path: Path) -> set[str]:
     # dbt still follows a ref() in a "--" comment, but not in a {# #} one.
-    return {name.lower() for name in REF.findall(JINJA_COMMENT.sub("", _read(path) or ""))}
+    text = JINJA_COMMENT.sub("", _read(path) or "")
+    return {name.lower() for name in REF.findall(text)} | {".".join(pair).lower() for pair in SOURCE.findall(text)}
 
 
 def _source_name(source: dict) -> str:
@@ -365,7 +374,7 @@ def _check_edit(project: Project, recipe: dict, model: Model):
             if user not in below:
                 below.add(user)
                 queue.append(user)
-    for source in (s.split(".")[-1] for s in _sources(model.model_dump())):
+    for source in (label(s) for s in _sources(model.model_dump())):
         if source.lower() in below:
             raise ProjectError(f"“{name}” can't use “{source}”, because that would make it depend on itself.")
 

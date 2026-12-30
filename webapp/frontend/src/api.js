@@ -37,6 +37,16 @@ const post = (path, body, method = 'POST') =>
 
 export const keepAsText = (name, columns) => post(`/seeds/${encodeURIComponent(name)}/text`, { columns })
 
+export const connectPostgres = (login) => post('/postgres', login)
+
+export const forgetPostgres = () => api('/postgres/forget', { method: 'POST' })
+
+export const addTable = (table, rows) => post('/tables', { in_schema: table.schema, name: table.name, rows })
+
+export const refreshTable = (name, rows) => post(`/tables/${encodeURIComponent(name)}/refresh`, { rows })
+
+export const removeTable = (name) => post(`/tables/${encodeURIComponent(name)}/delete`)
+
 export const previewModel = (model) => post('/models/preview', model)
 
 export const getLatest = () => api('/latest', { method: 'POST' })

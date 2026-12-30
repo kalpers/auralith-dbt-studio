@@ -94,8 +94,11 @@ def condition(rule, column: str, duckdb_type: str) -> str:
 class Query:
     def __init__(self, model, nodes: dict[str, dict], available: dict[str, dict[str, str]]):
         self.model, self.nodes, self.available = model, nodes, available
-        self.names = {table: quote(node["name"]) for table, node in nodes.items()}
-        self.refs = {table: "{{ ref('" + node["name"] + "') }}" for table, node in nodes.items()}
+        names = {table: node.get("table", node["name"]) for table, node in nodes.items()}
+        if len({name.lower() for name in names.values()}) < len(names):  # such as sales.orders and a model called orders
+            names["join"] += "_2"
+        self.names = {table: quote(name) for table, name in names.items()}
+        self.refs = {table: node.get("ref") or "{{ ref('" + node["name"] + "') }}" for table, node in nodes.items()}
         self.relations = {table: node["relation_name"] for table, node in nodes.items()}
 
     def dbt_sql(self) -> str:
@@ -114,11 +117,15 @@ class Query:
             + (f"\ngroup by {', '.join(grouped)}" if grouped else "")
         )
 
-    def _column(self, table: str, name: str) -> str:
+    def _plain(self, table: str, name: str) -> str:
         return f"{self.names[table]}.{quote(name)}" if self.model.join else quote(name)
 
+    def _column(self, table: str, name: str) -> str:
+        # Some columns of a database table need converting to be the same on DuckDB and Postgres.
+        return self.nodes[table].get("expressions", {}).get(name, "{}").replace("{}", self._plain(table, name))
+
     def _shown(self, column) -> str:
-        plain = text = self._column(column.table, column.source)
+        plain, text = self._plain(column.table, column.source), self._column(column.table, column.source)
         if column.trim:
             text = f"nullif(trim({text}), '')"  # only spaces means blank
         if column.case:

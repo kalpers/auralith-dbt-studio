@@ -9,6 +9,7 @@ import duckdb
 import yaml
 from pydantic import BaseModel
 
+from . import sources as database
 from .errors import explain
 from .excel import table_name
 from .project import Project, ProjectError
@@ -64,6 +65,7 @@ def sources(project: Project) -> list[dict]:
     nodes = (n for n in (manifest.get("nodes") or {}).values() if not _deleted(project, manifest, n))
     found = [{"id": n["unique_id"], "name": n["name"], "type": n["resource_type"]}
              for n in nodes if n.get("resource_type") in {"seed", "model", "snapshot"} and n.get("relation_name")]
+    found += [{"id": n["unique_id"], "name": n["name"], "type": "database table"} for n in database.nodes(project).values()]
     return sorted(found, key=lambda s: s["name"].lower())
 
 
@@ -123,13 +125,18 @@ def _query(connection, model: Model, nodes: dict[str, dict]) -> Query:
 def current_id(project: Project, unique_id: str) -> str:
     """dbt's IDs include the project name, so a saved one is out of date once the project is renamed."""
     nodes = project.read_artifact("manifest.json").get("nodes") or {}
-    if unique_id in nodes:
+    if unique_id in nodes or unique_id.startswith("source."):
         return unique_id
     kind, name = unique_id.split(".")[0], unique_id.split(".")[-1]
     return next((i for i, n in nodes.items() if n.get("resource_type") == kind and n.get("name") == name), unique_id)
 
 
 def _node(project: Project, unique_id: str) -> dict:
+    if unique_id.startswith("source."):
+        node = database.nodes(project).get(unique_id)
+        if not node:
+            raise ProjectError(f"“{database.label(unique_id)}” is no longer in the project. Add it again under “Database tables”.")
+        return node
     manifest = project.read_artifact("manifest.json")
     node = (manifest.get("nodes") or {}).get(current_id(project, unique_id)) or {}
     if not node.get("relation_name") or not re.fullmatch(r"[\w.\- ]+", node.get("name", "")) or _deleted(project, manifest, node):
@@ -150,6 +157,8 @@ def _describe(connection, node: dict) -> dict[str, str]:
     try:
         return {c[0]: c[1] for c in connection.execute(f"describe {node['relation_name']}").fetchall()}
     except duckdb.Error:
+        if "expressions" in node:
+            raise ProjectError(f"There is no copy of “{node['name']}” on this computer yet. Click “Get copy” under “Database tables”.")
         raise ProjectError(f"“{node['name']}” hasn't been built yet. Run a build first.")
 
 
