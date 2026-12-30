@@ -45,7 +45,7 @@ def test_preview_counts_and_build_agree(app, keep, rows, result):
     shown = app.http.post("/api/models/preview", json=joined(keep)).json()
     order = lambda found: sorted(found, key=str)
     assert order(shown["rows"]) == order(rows)
-    assert shown["join"] == {"main": "orders", "other": "Order", "keep": keep, "rows": 5, "unmatched": 2,
+    assert shown["join"] == {"main": "orders", "other": "Order", "keep": keep, "rows": 5, "matched": 3, "unmatched": 2,
                              "repeated": 1, "extra": 1, "result": result}
     assert app.http.post("/api/models", json=joined(keep)).status_code == 201
     run = app.build()

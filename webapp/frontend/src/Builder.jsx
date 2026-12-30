@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { api, createModel, deleteModel, previewModel, swapModel, updateModel } from './api.js'
+import Filters from './Filters.jsx'
 import ModelList from './ModelList.jsx'
 import { Rows } from './Results.jsx'
 
@@ -17,6 +18,7 @@ export default function Builder({ disabled }) {
   const [name, setName] = useState('')
   const [columns, setColumns] = useState([])
   const [join, setJoin] = useState(null) // { source, left, right, keep }
+  const [filters, setFilters] = useState([])
   const [summary, setSummary] = useState(false)
   const [countName, setCountName] = useState(null) // null when rows aren't counted
   const [preview, setPreview] = useState(null)
@@ -65,13 +67,18 @@ export default function Builder({ disabled }) {
     const main = await restore(choices.source, 'main')
     const other = choices.join ? await restore(choices.join.source, 'join') : []
     choose(choices.source, [...main, ...other], choices.join)
+    const present = [...main, ...other]
+    const [usable, lost] = [true, false].map((wanted) =>
+      choices.filters.filter((f) => present.some((c) => c.table === f.table && c.source === f.column) === wanted))
+    setFilters(usable)
     setSummary(choices.summary)
     setCountName(choices.count_name)
     setName(choices.name)
     setEditing(model)
     setTables(found.filter((t) => t.name !== model.name))
-    if (saved.size) {
-      setMessage({ kind: 'warn', text: `No longer in the table, so left out: ${[...saved.values()].map((c) => c.source).join(', ')}.` })
+    const gone = [...new Set([...[...saved.values()].map((c) => c.source), ...lost.map((f) => f.column)])]
+    if (gone.length) {
+      setMessage({ kind: 'warn', text: `No longer in the table, so left out: ${gone.join(', ')}.${lost.length ? ' Check the filters.' : ''}` })
     }
   })
 
@@ -92,6 +99,7 @@ export default function Builder({ disabled }) {
     setSource(id)
     setColumns(found)
     setJoin(joined)
+    setFilters([])
     setSummary(false)
     setCountName(null)
     setPreview(null)
@@ -104,6 +112,7 @@ export default function Builder({ disabled }) {
     const main = columns.filter((c) => c.table === 'main')
     setPreview(null)
     setJoin(null)
+    setFilters(filters.filter((f) => f.table === 'main'))
     setColumns(main)
     if (!id) return
     const other = tableName(id)
@@ -149,6 +158,7 @@ export default function Builder({ disabled }) {
     source,
     editing: editing !== null,
     join,
+    filters: filters.map(({ table, column, op, value }) => ({ table, column, op, value })),
     summary,
     count_name: summary && countName !== null ? countName.trim() : null,
     name: name.trim(),
@@ -233,6 +243,10 @@ export default function Builder({ disabled }) {
                 </label>
               </>
             )}
+            <Filters
+              filters={filters} columns={columns} otherTable={join && tableName(join.source)}
+              onChange={(changed) => { setFilters(changed); setPreview(null) }}
+            />
             <div className="field">
               <label>
                 <input type="checkbox" checked={summary} onChange={(e) => summarize(e.target.checked)} /> Summarize with totals
@@ -276,7 +290,13 @@ export default function Builder({ disabled }) {
       {preview && (
         <div className="preview">
           <h3>Preview</h3>
-          {preview.join && <JoinEffect join={preview.join} summary={preview.summary} />}
+          {preview.join && <JoinEffect join={preview.join} summary={preview.summary} filtered={preview.filters} />}
+          {preview.filters && (
+            <p className={preview.filters.after ? '' : 'warn'}>
+              The filters keep {preview.filters.after.toLocaleString()} of {preview.filters.before.toLocaleString()}{preview.join ? ' combined' : ''} rows.
+              {preview.filters.after ? '' : ' Check the values you entered.'}
+            </p>
+          )}
           {preview.summary && (
             <p>{preview.summary.before.toLocaleString()} {preview.summary.before === 1 ? 'row is' : 'rows are'} summarized into {preview.summary.after.toLocaleString()}.</p>
           )}
@@ -307,15 +327,15 @@ function guessMatch(main, other, name) {
   return link ? { left: link.source, right: id.source } : { left: '', right: '' }
 }
 
-function JoinEffect({ join: j, summary }) {
+function JoinEffect({ join: j, summary, filtered }) {
   const rows = (n, one = 'row', many = 'rows') => `${n.toLocaleString()} ${n === 1 ? one : many}`
   return (
     <>
-      <p>{j.main} has {rows(j.rows)}. {summary ? 'Combined, that makes' : 'The result has'} {rows(j.result)}.</p>
-      {j.rows > 0 && j.unmatched === j.rows && (
+      <p>{j.main} has {rows(j.rows)}{filtered ? ' after filtering' : ''}. {summary ? 'Combined, that makes' : 'The result has'} {rows(j.result)}.</p>
+      {j.rows > 0 && !j.matched && (
         <p className="warn">Nothing matches. Check that you chose the right column in each table.</p>
       )}
-      {j.unmatched > 0 && j.unmatched < j.rows && (
+      {j.unmatched > 0 && j.matched > 0 && (
         <p className="warn">
           {rows(j.unmatched, 'row has', 'rows have')} no match in {j.other}, so {j.unmatched === 1 ? 'it' : 'they'} {j.keep === 'all' ? `${j.unmatched === 1 ? 'has' : 'have'} blanks for the ${j.other} columns` : `${j.unmatched === 1 ? 'is' : 'are'} left out`}.
         </p>
@@ -326,7 +346,7 @@ function JoinEffect({ join: j, summary }) {
           {summary ? `Totals and counts of ${j.main} will be too high.` : 'Totals would count the repeated rows more than once.'}
         </p>
       )}
-      {!j.unmatched && !j.repeated && <p className="good">Every row matches exactly once.</p>}
+      {j.rows > 0 && j.matched === j.rows && !j.repeated && <p className="good">Every row matches exactly once.</p>}
     </>
   )
 }
@@ -336,6 +356,7 @@ const USES = {
   text: [['', 'Group by'], ['distinct', 'Count different values']],
   number: [['sum', 'Total'], ['average', 'Average'], ['min', 'Smallest'], ['max', 'Largest'], ['distinct', 'Count different values'], ['', 'Group by']],
   date: [[':month', 'Group by month'], [':quarter', 'Group by quarter'], [':year', 'Group by year'], [':day', 'Group by day'], ['min', 'Earliest'], ['max', 'Latest'], ['distinct', 'Count different values']],
+  boolean: [['', 'Group by'], ['distinct', 'Count different values']],
   other: [['', 'Group by'], ['distinct', 'Count different values']],
 }
 const PREFIX = { sum: 'total_', average: 'average_', distinct: 'number_of_' }

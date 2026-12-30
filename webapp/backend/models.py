@@ -3,7 +3,6 @@
 This works out the SQL and tests; library.py saves them.
 """
 import re
-from functools import lru_cache
 from typing import Literal
 
 import duckdb
@@ -13,6 +12,7 @@ from pydantic import BaseModel
 from .errors import explain
 from .excel import table_name
 from .project import Project, ProjectError
+from .query import Query, kind_of, literal, quote
 from .seeds import NAME, RESERVED
 from .warehouse import opened, sample
 
@@ -41,11 +41,19 @@ class Join(BaseModel):
     keep: Literal["all", "matching"] = "all"  # what happens to main rows without a match
 
 
+class Filter(BaseModel):
+    table: Literal["main", "join"] = "main"
+    column: str
+    op: str
+    value: str = ""
+
+
 class Model(BaseModel):
     source: str
     name: str
     columns: list[Column]
     join: Join | None = None
+    filters: list[Filter] = []  # rows must pass all of them, before any totals
     summary: bool = False  # one row for each combination of the grouped columns
     count_name: str | None = None  # in a summary, a column that counts the rows
     editing: bool = False  # the name belongs to a model being changed
@@ -70,25 +78,23 @@ def columns(project: Project, source: str) -> list[dict]:
         while tidy in taken:
             tidy, extra = f"{base}_{extra}", extra + 1
         taken.add(tidy)
-        result.append({"source": name, "name": tidy, "text": kind == "VARCHAR", "kind": _kind(kind)})
+        result.append({"source": name, "name": tidy, "text": kind == "VARCHAR", "kind": kind_of(kind)})
     return result
 
 
 def preview(project: Project, model: Model) -> dict:
     nodes = _nodes(project, model)
     with opened(project) as connection:
-        available = {table: _describe(connection, node) for table, node in nodes.items()}
-        _check(project, model, available)
-        cast = _needs_cast(model, available)
-        relations = {table: node["relation_name"] for table, node in nodes.items()}
-        query = _select(model, nodes, relations, cast)
+        query = _query(connection, model, nodes)
+        _check(project, model, query.available)
         try:
             return {
-                "sql": _sql(model, nodes, cast),
-                **sample(connection, query, ordered=model.summary),
-                "checks": _run_checks(connection, query, model),
-                "summary": _summary_effect(connection, model, nodes, relations, cast, query) if model.summary else None,
-                "join": _join_effect(connection, model, nodes, relations, cast) if model.join else None,
+                "sql": query.dbt_sql(),
+                **sample(connection, query.preview_sql(), ordered=model.summary),
+                "checks": _run_checks(connection, query.preview_sql(), model),
+                "filters": query.filter_effect(connection) if model.filters else None,
+                "summary": query.summary_effect(connection) if model.summary else None,
+                "join": query.join_effect(connection) if model.join else None,
             }
         except duckdb.Error as exc:
             found = explain(str(exc))
@@ -97,14 +103,14 @@ def preview(project: Project, model: Model) -> dict:
 
 def files(project: Project, model: Model) -> dict[str, str]:
     """The text of each file that makes up the model."""
-    nodes = _nodes(project, model)
-    cast = False
-    if model.join:
-        with opened(project) as connection:
-            cast = _needs_cast(model, {table: _describe(connection, node) for table, node in nodes.items()})
-    texts = {"sql": _sql(model, nodes, cast)}
+    with opened(project) as connection:
+        texts = {"sql": _query(connection, model, _nodes(project, model)).dbt_sql()}
     tests = _tests(model)
     return {**texts, "yml": tests} if tests else texts
+
+
+def _query(connection, model: Model, nodes: dict[str, dict]) -> Query:
+    return Query(model, nodes, {table: _describe(connection, node) for table, node in nodes.items()})
 
 
 def current_id(project: Project, unique_id: str) -> str:
@@ -153,6 +159,11 @@ def _check(project: Project, model: Model, available: dict[str, dict[str, str]])
                 raise ProjectError("Choose the column to match on in each table.")
             if JINJA.search(key):
                 raise ProjectError(f"dbt can't use the column name “{key}”. Rename it in the source file.")
+    for rule in model.filters:
+        if rule.column not in available.get(rule.table, {}):
+            raise ProjectError("Choose a column for each filter, or remove it.")
+        if JINJA.search(rule.column) or JINJA.search(rule.value):
+            raise ProjectError(f"The filter on “{rule.column}” has brackets that dbt would treat as code.")
     seen = set()
     if model.summary and model.count_name is not None:
         if not NAME.fullmatch(model.count_name):
@@ -163,7 +174,7 @@ def _check(project: Project, model: Model, available: dict[str, dict[str, str]])
             raise ProjectError(f"The table no longer has a column called “{column.source}”. Choose the table again.")
         if JINJA.search(column.source):
             raise ProjectError(f"dbt can't use the column name “{column.source}”. Rename it in the source file.")
-        kind = _kind(available[column.table][column.source])
+        kind = kind_of(available[column.table][column.source])
         if model.summary and column.total in {"sum", "average"} and kind != "number":
             raise ProjectError(f"“{column.source}” doesn't hold numbers, so it can't be added up or averaged.")
         if model.summary and column.period and (kind != "date" or column.total):
@@ -178,109 +189,6 @@ def _check(project: Project, model: Model, available: dict[str, dict[str, str]])
                 raise ProjectError(f"List the values allowed in “{column.name}”.")
             if any(JINJA.search(v) for v in column.accepted):
                 raise ProjectError(f"An allowed value for “{column.name}” has brackets that dbt would treat as code.")
-
-
-@lru_cache
-def _keywords() -> set[str]:
-    with duckdb.connect() as memory:  # not the project's file
-        return {r[0] for r in memory.execute(
-            "select keyword_name from duckdb_keywords() where keyword_category <> 'unreserved'").fetchall()}
-
-
-def _quote(name: str) -> str:
-    if re.fullmatch(r"[a-z_][a-z0-9_]*", name) and name not in _keywords():
-        return name
-    return '"' + name.replace('"', '""') + '"'
-
-
-def _kind(duckdb_type: str) -> str:
-    if duckdb_type == "VARCHAR":
-        return "text"
-    if duckdb_type == "DATE" or duckdb_type.startswith("TIMESTAMP"):
-        return "date"
-    if re.fullmatch(r"U?(TINY|SMALL|BIG|HUGE)?INT(EGER)?|FLOAT|DOUBLE|DECIMAL.*", duckdb_type):
-        return "number"
-    return "other"
-
-
-TOTALS = {"sum": "sum({})", "average": "avg({})", "min": "min({})", "max": "max({})", "distinct": "count(distinct {})"}
-
-
-def _expression(column: Column, prefix: str, summary: bool) -> str:
-    plain = prefix + _quote(column.source)
-    text = plain
-    if column.trim:
-        text = f"nullif(trim({text}), '')"  # only spaces means blank
-    if column.case:
-        text = f"{column.case}({text})"
-    if summary and column.total:
-        text = TOTALS[column.total].format(text)
-    elif summary and column.period:
-        text = f"cast({text} as date)" if column.period == "day" else f"cast(date_trunc('{column.period}', {text}) as date)"
-    return text if text == plain and column.source == column.name else f"{text} as {_quote(column.name)}"
-
-
-def _needs_cast(model: Model, available: dict[str, dict[str, str]]) -> bool:
-    """Text is compared with text, so "abc" in one table can't stop the build."""
-    if not model.join:
-        return False
-    kinds = available["main"].get(model.join.left), available["join"].get(model.join.right)
-    return (kinds[0] == "VARCHAR") != (kinds[1] == "VARCHAR")
-
-
-def _keys(model: Model, nodes: dict, cast: bool) -> tuple[str, str]:
-    keys = (f"{_quote(nodes['main']['name'])}.{_quote(model.join.left)}",
-            f"{_quote(nodes['join']['name'])}.{_quote(model.join.right)}")
-    return tuple(f"cast({key} as varchar)" for key in keys) if cast else keys
-
-
-def _select(model: Model, nodes: dict, relations: dict[str, str], cast: bool) -> str:
-    names = {table: _quote(node["name"]) for table, node in nodes.items()}
-    shown = [_expression(c, names[c.table] + "." if model.join else "", model.summary) for c in model.columns]
-    if model.summary and model.count_name is not None:
-        shown.append(f"count(*) as {_quote(model.count_name)}")
-    grouped = [str(i) for i, c in enumerate(model.columns, start=1) if model.summary and not c.total]
-    return (
-        "select\n    " + ",\n    ".join(shown) + _from(model, nodes, relations, cast)
-        + (f"\ngroup by {', '.join(grouped)}" if grouped else "")
-    )
-
-
-def _from(model: Model, nodes: dict, relations: dict[str, str], cast: bool) -> str:
-    if not model.join:
-        return f"\nfrom {relations['main']}"
-    names = {table: _quote(node["name"]) for table, node in nodes.items()}
-    left, right = _keys(model, nodes, cast)
-    return (
-        f"\nfrom {relations['main']} as {names['main']}"
-        + f"\n{'left' if model.join.keep == 'all' else 'inner'} join {relations['join']} as {names['join']}"
-        + f"\n    on {left} = {right}"
-    )
-
-
-def _sql(model: Model, nodes: dict, cast: bool) -> str:
-    return _select(model, nodes, {t: "{{ ref('" + n["name"] + "') }}" for t, n in nodes.items()}, cast) + "\n"
-
-
-def _summary_effect(connection, model: Model, nodes: dict, relations: dict[str, str], cast: bool, query: str) -> dict:
-    before = connection.execute("select count(*)" + _from(model, nodes, relations, cast)).fetchone()[0]
-    after = connection.execute(f"select count(*) from ({query}\n)").fetchone()[0]
-    return {"before": before, "after": after}
-
-
-def _join_effect(connection, model: Model, nodes: dict, relations: dict[str, str], cast: bool) -> dict:
-    """How many main rows the join drops, leaves blank or repeats."""
-    left, right = _keys(model, nodes, cast)
-    main, other = (f"{relations[t]} as {_quote(nodes[t]['name'])}" for t in ("main", "join"))
-    rows, unmatched, repeated, extra = connection.execute(f"""
-        with matches as (select {right} as match_key, count(*) as n from {other} group by 1)
-        select count(*), count(*) filter (n is null), count(*) filter (n > 1), coalesce(sum(n - 1) filter (n > 1), 0)
-        from {main} left join matches on {left} = matches.match_key""").fetchone()
-    return {
-        "main": nodes["main"]["name"], "other": nodes["join"]["name"], "keep": model.join.keep, "rows": rows,
-        "unmatched": unmatched, "repeated": repeated, "extra": int(extra),
-        "result": rows + int(extra) - (unmatched if model.join.keep == "matching" else 0),
-    }
 
 
 def _allowed(column: Column) -> list[str]:
@@ -311,12 +219,12 @@ def _run_checks(connection, query: str, model: Model) -> list[dict]:
         results.append({"column": column.name, "check": check, "failures": count})
 
     for column in model.columns:
-        name = _quote(column.name)
+        name = quote(column.name)
         if column.not_null:
             run(column, "not_null", f"select 1 from m where {name} is null")
         if column.unique:
             run(column, "unique", f"select {name} from m where {name} is not null group by {name} having count(*) > 1")
         if column.accepted is not None:
-            literals = ", ".join("'" + v.replace("'", "''") + "'" for v in _allowed(column))
+            literals = ", ".join(map(literal, _allowed(column)))
             run(column, "accepted", f"select distinct {name} from m where {name} not in ({literals})")
     return results
