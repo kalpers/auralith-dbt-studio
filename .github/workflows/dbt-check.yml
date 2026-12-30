@@ -3,10 +3,9 @@
 name: dbt check
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call: # dbt-production.yml runs these checks first
 
 permissions:
   contents: read

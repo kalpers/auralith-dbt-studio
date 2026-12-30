@@ -74,6 +74,12 @@ The original workbooks are in `sample_files`. Upload the ones in `Broken on purp
 | A table or file is in use | Close it in Excel or any other program, then try again. |
 | Setup fails | Read the message, then double-click the start file again. Details are in `.studio\setup.log`. |
 
+## Put it into production
+
+Once your project works on your computer, GitHub can build it on a shared Postgres database. Each change is tested when
+you open a pull request, and built in production when it's merged. This is off until you add your connection details:
+see [deploy/README.md](deploy/README.md).
+
 ## Good to know
 
 - **Column names are tidied when you upload**, so "Customer Name" becomes `customer_name`. Your original file isn't changed.
@@ -94,7 +100,7 @@ The original workbooks are in `sample_files`. Upload the ones in `Broken on purp
 | `models` | The SQL behind each model |
 | `dbt_studio` | The page's title, and the choices behind each model made on the page |
 | `sample_files` | Workbooks to practise with |
-| `deploy` | Settings for running the project on Postgres |
+| `deploy` | How to run the project in production, and its Postgres settings |
 | `webapp` | The app itself |
 | `dbt_project.yml`, `profiles.yml` | dbt's settings |
 | `warehouse.duckdb` | The finished tables, created by the first build and not stored in Git |
@@ -108,7 +114,7 @@ project, so you can also run `.venv\Scripts\dbt build` yourself.
 
 GitHub builds the project on every push to `main` and every pull request, in temporary databases: once with `dbt-oss` and
 DuckDB, as the app does, and once with dbt Core and Postgres. Results are on the repository's **Actions** tab. The steps
-are in `.github/workflows/dbt-check.yml`, and the Postgres settings are in `deploy`.
+are in `.github/workflows`, and the Postgres settings are in `deploy`.
 
 How the app works and how to run its tests are
 in [webapp/README.md](webapp/README.md).
