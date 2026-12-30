@@ -1,0 +1,38 @@
+# dbt Studio
+
+A local page for this dbt project: upload a CSV or Excel file as a seed, run `dbt build`, and read the results.
+
+Run these from the project folder.
+
+First time, and after changing the frontend:
+
+    .venv\Scripts\python -m pip install -r webapp\requirements.txt
+    npm --prefix webapp/frontend install
+    npm --prefix webapp/frontend run build
+
+To start it, double-click `Start dbt Studio.cmd` in the project folder. It opens the page in your
+browser. Closing its window stops the app. From a terminal, this does the same:
+
+    .venv\Scripts\python webapp\run.py --open
+
+Add a port number to use one other than 8000. While working on the frontend, leave that
+running on 8000 and use `npm --prefix webapp/frontend run dev` as well.
+
+Tests (real dbt runs, in temporary folders):
+
+    .venv\Scripts\python -m pip install -r webapp\requirements-dev.txt
+    .venv\Scripts\python -m pytest webapp
+
+## How it works
+
+- dbt always runs as a separate process, one build at a time.
+- The DuckDB file is opened read-only for a single preview query, then closed. Builds, uploads
+  and previews share one lock, because dbt fails on Windows if anything has the file open.
+- Excel files (`.xlsx`, `.xlsm`) are converted to CSV in `backend/excel.py`. It uses saved formula
+  results and includes hidden or filtered rows. With several sheets, you pick one.
+- "Keep as text" writes `seeds/_<seed>_columns.yml`, which sets dbt's `column_types`. After each build the
+  app compares those columns with the real table, because dbt doesn't change an existing one.
+- Error wording lives in `backend/errors.py`. Unrecognised errors show dbt's own text.
+- `.studio/` holds the last result and, for each replaced seed, one earlier version for Undo.
+- There is no login. The server only listens on this computer and refuses other websites.
+- `DBT_STUDIO_PROJECT` points it at a different dbt project folder.

@@ -1,0 +1,10 @@
+.venv/
+target/
+logs/
+*.duckdb
+node_modules/
+webapp/frontend/dist/
+__pycache__/
+.pytest_cache/
+.studio/
+dbt_internal_packages/

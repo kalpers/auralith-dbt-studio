@@ -1,0 +1,87 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api, startBuild } from './api.js'
+import Seeds from './Seeds.jsx'
+import Results from './Results.jsx'
+
+export default function App() {
+  const [project, setProject] = useState(null)
+  const [run, setRun] = useState(null)
+  const [rebuild, setRebuild] = useState(false)
+  const [error, setError] = useState('')
+  const running = run?.state === 'running'
+
+  const loadProject = useCallback(
+    () => api('/project').then(setProject).catch((e) => setError(e.message)),
+    [],
+  )
+
+  useEffect(() => {
+    loadProject()
+    api('/build').then(setRun).catch((e) => setError(e.message))
+  }, [loadProject])
+
+  useEffect(() => {
+    if (!running) return
+    let timer
+    let stopped = false
+    const poll = async () => {
+      try {
+        const latest = await api('/build')
+        if (stopped) return
+        setError('')
+        setRun(latest)
+        if (latest.state === 'running') timer = setTimeout(poll, 500)
+      } catch (e) {
+        if (stopped) return
+        setError(e.message)
+        timer = setTimeout(poll, 2000)
+      }
+    }
+    timer = setTimeout(poll, 300)
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [running])
+
+  async function build(fullRefresh) {
+    setError('')
+    try {
+      setRun(await startBuild(fullRefresh))
+      setRebuild(false)
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  return (
+    <main>
+      <h1>{project?.name ?? 'dbt Studio'}</h1>
+      {error && <p className="notice bad" role="alert">{error}</p>}
+
+      <section>
+        <h2>Seeds</h2>
+        {project && <Seeds seeds={project.seeds} disabled={running} onSaved={loadProject} />}
+      </section>
+
+      <section>
+        <h2>Build</h2>
+        <div className="row">
+          <button className="primary" disabled={running} onClick={() => build(rebuild)}>
+            {running ? 'Building…' : 'Run dbt build'}
+          </button>
+          <label>
+            <input type="checkbox" checked={rebuild} disabled={running} onChange={(e) => setRebuild(e.target.checked)} />
+            Rebuild from scratch
+          </label>
+        </div>
+        <p className="muted">
+          Rebuilding recreates every seed and incremental table. Choose it when a CSV’s columns have changed. History
+          kept only in incremental tables will be lost.
+        </p>
+      </section>
+
+      {run && run.state !== 'none' && <Results key={run.started_at} run={run} onRebuild={() => build(true)} />}
+    </main>
+  )
+}
