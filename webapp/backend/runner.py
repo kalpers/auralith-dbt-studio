@@ -152,6 +152,9 @@ def summarise(code: int, stdout: str, stderr: str, artifact: dict, manifest: dic
             "can_preview": bool(node.get("relation_name")) and item["status"] == "success",
             "problem": None,
         }
+        if row["type"] == "test":
+            attached = [node["attached_node"]] if node.get("attached_node") else (node.get("depends_on") or {}).get("nodes") or []
+            row["checks"] = [(nodes.get(a) or {}).get("name") or a.split(".")[-1] for a in attached]
         message = item.get("message") or ""
         if row["type"] == "test" and item["status"] in {"fail", "warn"}:
             row["problem"] = explain_test(node or {"name": row["name"]}, item.get("failures"))

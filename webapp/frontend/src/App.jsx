@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, startBuild } from './api.js'
 import Seeds from './Seeds.jsx'
 import Builder from './Builder.jsx'
+import Lineage from './Lineage.jsx'
 import Results from './Results.jsx'
 
 export default function App() {
   const [project, setProject] = useState(null)
   const [run, setRun] = useState(null)
   const [rebuild, setRebuild] = useState(false)
+  const [changes, setChanges] = useState(0) // goes up whenever files change, so the picture is redrawn
   const [error, setError] = useState('')
   const running = run?.state === 'running'
 
@@ -65,7 +67,7 @@ export default function App() {
 
       <section>
         <h2>Seeds</h2>
-        {project && <Seeds seeds={project.seeds} disabled={running} onSaved={loadProject} />}
+        {project && <Seeds seeds={project.seeds} disabled={running} onSaved={() => { loadProject(); setChanges((n) => n + 1) }} />}
       </section>
 
       <section>
@@ -85,9 +87,11 @@ export default function App() {
         </p>
       </section>
 
-      <Builder disabled={running} />
+      <Builder disabled={running} onChanged={() => setChanges((n) => n + 1)} />
 
       {run && run.state !== 'none' && <Results key={run.started_at} run={run} onRebuild={() => build(true)} />}
+
+      {!running && <Lineage changes={changes} results={run?.results ?? []} />}
     </main>
   )
 }

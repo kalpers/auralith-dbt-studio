@@ -121,6 +121,10 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
                 except duckdb.Error as exc:
                     raise ProjectError(f"The table couldn't be read: {exc}")
 
+    @app.get("/api/lineage")
+    def lineage():
+        return library.lineage(project)
+
     @app.get("/api/sources")
     def list_sources():
         return models.sources(project)

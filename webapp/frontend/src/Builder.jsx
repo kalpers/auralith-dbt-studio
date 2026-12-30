@@ -12,7 +12,7 @@ const FAILURES = {
 const BLANK = { keep: true, trim: false, case: '', not_null: false, unique: false, accepted: false, values: '', total: '', period: '' }
 const CHECKS = { not_null: 'No blanks', unique: 'No duplicates', accepted: 'Only these values' }
 
-export default function Builder({ disabled }) {
+export default function Builder({ disabled, onChanged }) {
   const [tables, setTables] = useState(null) // null while the form is closed
   const [source, setSource] = useState('')
   const [name, setName] = useState('')
@@ -86,6 +86,7 @@ export default function Builder({ disabled }) {
     const result = await deleteModel(model.name, dropTable)
     setMessage({ kind: 'good', text: `Deleted ${result.name}${result.table_removed ? ' and its table' : ''}.` })
     loadSaved()
+    onChanged()
   })
 
   const swap = (which) => attempt(async () => {
@@ -93,6 +94,7 @@ export default function Builder({ disabled }) {
     const text = { undo: 'Put back the previous', redo: 'Put back the newer', restore: 'Brought back' }[result.action]
     setMessage({ kind: 'good', text: `${text} ${result.name}${result.action === 'restore' ? '' : ' model'}. Run a build to update the table.` })
     loadSaved()
+    onChanged()
   })
 
   function choose(id, found = [], joined = null) {
@@ -174,6 +176,7 @@ export default function Builder({ disabled }) {
     setTables(null)
     setMessage({ kind: 'good', text: `Saved ${result.files.join(' and ')}. Run a build to ${editing ? 'update' : 'create'} the table.` })
     loadSaved()
+    onChanged()
   })
 
   const note = message && <p className={`notice ${message.kind}`} role="status">{message.text}</p>

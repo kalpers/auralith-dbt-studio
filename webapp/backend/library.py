@@ -18,6 +18,7 @@ from .project import SHARED, Project, ProjectError
 from .seeds import NAME, write_file
 
 VERSION = 1
+JINJA_COMMENT = re.compile(r"\{#.*?#\}", re.S)
 REF = re.compile(r"\bref\(\s*(?:['\"][^'\"]+['\"]\s*,\s*)?['\"]([^'\"]+)['\"]")
 CODE_FOLDERS = {"model-paths": "models", "snapshot-paths": "snapshots", "test-paths": "tests", "analysis-paths": "analyses"}
 
@@ -121,6 +122,33 @@ def swap(project: Project, name: str) -> dict:
         action = kind
     _kept(project, kind, name).unlink(missing_ok=True)
     return {"name": version["recipe"]["model"]["name"], "action": action}
+
+
+def lineage(project: Project) -> list[dict]:
+    """Each table in the project and the ones it reads from, as the files stand now."""
+    config = project.config
+    found = {p.stem.lower(): (p.stem, "seed") for p in project.seed_files()}
+    for folder in config.get("model-paths") or ["models"]:
+        for path in (project.root / folder).rglob("*"):
+            if path.suffix in {".sql", ".py"} and path.is_file():
+                found[path.stem.lower()] = (path.stem, "model")
+    manifest = project.read_artifact("manifest.json")
+    for node in (manifest.get("nodes") or {}).values():
+        if node.get("resource_type") == "snapshot" and (project.root / (node.get("original_file_path") or "?")).is_file():
+            found[node["name"].lower()] = (node["name"], "snapshot")
+    for source in (manifest.get("sources") or {}).values():
+        found[_source_name(source).lower()] = (_source_name(source), "source")
+
+    parents = _parents(project, _recipes(project))
+    tables = []
+    for key, (name, kind) in found.items():
+        # A seed can share its name with something in the manifest, but reads from nothing.
+        uses = sorted(p for p in parents.get(key, ()) if p and p != key) if kind != "seed" else []
+        for missing in (p for p in uses if p not in found):
+            tables.append({"name": missing, "type": "missing", "uses": []})
+        tables.append({"name": name, "type": kind, "uses": [found[p][0] if p in found else p for p in uses]})
+    unique = {(t["name"], t["type"]): t for t in tables}
+    return sorted(unique.values(), key=lambda t: t["name"].lower())
 
 
 # --- the files behind a model ---
@@ -273,6 +301,15 @@ def _read_kept(project: Project, kind: str, name: str) -> dict | None:
 
 # --- what depends on what ---
 
+def _refs(path: Path) -> set[str]:
+    # dbt still follows a ref() in a "--" comment, but not in a {# #} one.
+    return {name.lower() for name in REF.findall(JINJA_COMMENT.sub("", _read(path) or ""))}
+
+
+def _source_name(source: dict) -> str:
+    return f"{source.get('source_name')}.{source.get('name')}"
+
+
 def _parents(project: Project, recipes: dict[str, dict]) -> dict[str, set[str]]:
     """For each thing in the project, the names it reads from, in lower case.
 
@@ -284,9 +321,10 @@ def _parents(project: Project, recipes: dict[str, dict]) -> dict[str, set[str]]:
         for folder in config.get(setting) or [default]:
             for path in (project.root / folder).rglob("*"):
                 if path.suffix in {".sql", ".py"} and path.is_file():
-                    parents.setdefault(path.stem.lower(), set()).update(r.lower() for r in REF.findall(_read(path) or ""))
+                    parents.setdefault(path.stem.lower(), set()).update(_refs(path))
     manifest = project.read_artifact("manifest.json")
     nodes = manifest.get("nodes") or {}
+    sources = {key: {"name": _source_name(source)} for key, source in (manifest.get("sources") or {}).items()}
     for section in ("nodes", "exposures", "semantic_models", "unit_tests"):
         for node in (manifest.get(section) or {}).values():
             if not (project.root / (node.get("original_file_path") or "?")).is_file():
@@ -295,7 +333,7 @@ def _parents(project: Project, recipes: dict[str, dict]) -> dict[str, set[str]]:
             name = ((nodes.get(node.get("attached_node")) or node).get("name") or "").lower()
             if name not in recipes:
                 for parent in (node.get("depends_on") or {}).get("nodes") or []:
-                    parents.setdefault(name, set()).add((nodes.get(parent) or {}).get("name", "").lower())
+                    parents.setdefault(name, set()).add((nodes.get(parent) or sources.get(parent) or {}).get("name", "").lower())
     return parents
 
 

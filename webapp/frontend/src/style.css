@@ -56,3 +56,15 @@ input:is([type=text], [type=number], [type=date]), select, textarea { font: inhe
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .deleted { margin: 0 0 12px; }
 .table-name { margin: 20px 0 8px; }
+.lineage { position: relative; }
+.lineage svg { position: absolute; inset: 0; pointer-events: none; }
+.lineage path { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.lineage button { position: absolute; padding: 4px 10px; text-align: left; line-height: 1.35; background: var(--bg); color: var(--text); }
+.lineage button > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lineage button > span + span { font-size: .8rem; color: var(--muted); }
+.lineage button .bad { color: var(--bad); }
+.lineage button .warn { color: var(--warn); }
+.lineage button .good { color: var(--good); }
+.lineage button.failed { border-color: var(--bad); }
+.lineage button[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.lineage .faded { opacity: .3; }
