@@ -1,0 +1,5 @@
+# The exact version the SQL style check on GitHub installs. To run the check on your computer:
+#   py -3.12 -m venv .venv-lint
+#   .venv-lint\Scripts\python.exe -m pip install -r ci/requirements-lint.txt
+#   .venv-lint\Scripts\sqlfluff.exe lint models
+sqlfluff==4.6.1

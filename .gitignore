@@ -1,5 +1,6 @@
 .venv/
 .venv-postgres/
+.venv-lint/
 target/
 logs/
 *.duckdb

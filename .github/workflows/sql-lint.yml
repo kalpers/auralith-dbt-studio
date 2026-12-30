@@ -1,0 +1,30 @@
+# Checks the style of the models with SQLFluff. The rules are in .sqlfluff.
+# It's separate from dbt-check.yml so that a style problem can't stop a production build.
+name: SQL lint
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sql-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sqlfluff:
+    runs-on: ubuntu-24.04 # newer versions of Ubuntu on GitHub do not offer Python 3.12.10
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.10" # the same as .venv
+      - name: Install SQLFluff
+        run: pip install -r ci/requirements-lint.txt
+      - name: Check the style of the models
+        run: sqlfluff lint models --format github-annotation-native

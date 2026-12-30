@@ -1,0 +1,15 @@
+# Settings for SQLFluff, which checks the style of the models on every pull request
+# (.github/workflows/sql-lint.yml).
+[sqlfluff]
+# Models run on DuckDB and on Postgres. Postgres is the stricter one about quotes and capitals.
+dialect = postgres
+# Reads ref() and source() without running dbt. SQLFluff's dbt templater needs dbt Core v1.
+templater = jinja
+# These are decided by dbt Studio, or by the people using it, when it writes a model:
+#   LT05 long lines, LT09 layout of the selected columns, ST06 order of the columns,
+#   RF04, RF05, RF06 column names that are keywords, have spaces or are in quotes
+exclude_rules = LT05, LT09, RF04, RF05, RF06, ST06
+
+[sqlfluff:indentation]
+# Lets the first condition stay on the same line as "where".
+implicit_indents = allow
