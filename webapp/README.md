@@ -38,4 +38,5 @@ Tests (real dbt runs, in temporary folders):
 - Error wording lives in `backend/errors.py`. Unrecognised errors show dbt's own text.
 - `.studio/` holds the last result and one earlier version of each changed seed or model, for Undo.
 - There is no login. The server only listens on this computer and refuses other websites.
+- The page's title is in `dbt_studio/title.txt`. Without it, the page shows dbt's project name.
 - `DBT_STUDIO_PROJECT` points it at a different dbt project folder.

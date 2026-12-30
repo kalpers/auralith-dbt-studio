@@ -176,3 +176,14 @@ def test_changes_wait_for_a_build(app):
     app.http.post("/api/build", json={})
     assert [r.status_code for r in (put(app, {"source": "id"}), remove(app), swap(app))] == [409, 409, 409]
     app.wait()
+
+
+def test_models_can_be_edited_after_the_project_is_renamed(app):
+    settings = app.root / "dbt_project.yml"
+    settings.write_text(settings.read_text().replace("name: studio", "name: renamed"))
+    assert by_name(app.build())["clean"]["status"] == "success"
+    choices = app.http.get("/api/models/clean").json()
+    assert choices["source"] == "seed.renamed.people"
+    assert app.http.put("/api/models/clean", json={**choices, "columns": choices["columns"][:1]}).status_code == 200
+    assert by_name(app.build())["clean"]["status"] == "success"
+    assert remove(app).json()["table_removed"] is True

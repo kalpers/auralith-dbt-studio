@@ -77,7 +77,7 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
     @app.get("/api/project")
     def get_project():
         return {
-            "name": project.config.get("name"),
+            "title": project.title,
             "seeds": [
                 {"name": p.stem, "bytes": p.stat().st_size, "other_version": other_version(project, p.stem)}
                 for p in project.seed_files()

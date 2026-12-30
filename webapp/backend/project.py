@@ -6,6 +6,10 @@ from pathlib import Path
 import yaml
 
 
+# The app's files that belong in Git with the project.
+SHARED = "dbt_studio"
+
+
 class ProjectError(Exception):
     """A problem the user can act on; the text is shown as is."""
 
@@ -29,6 +33,15 @@ class Project:
     @property
     def config(self) -> dict:
         return self._yaml("dbt_project.yml")
+
+    @property
+    def title(self) -> str:
+        """What the page is called. dbt's own project name can't have spaces, so this is separate."""
+        try:
+            text = " ".join((self.root / SHARED / "title.txt").read_text("utf-8-sig").split())
+        except (OSError, UnicodeDecodeError):
+            text = ""
+        return text[:100] or str(self.config.get("name") or "dbt Studio")
 
     @property
     def seeds_dir(self) -> Path:

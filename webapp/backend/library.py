@@ -14,10 +14,9 @@ from pydantic import ValidationError
 
 from . import models
 from .models import Model
-from .project import Project, ProjectError
+from .project import SHARED, Project, ProjectError
 from .seeds import NAME, write_file
 
-FOLDER = "dbt_studio"
 VERSION = 1
 REF = re.compile(r"\bref\(\s*(?:['\"][^'\"]+['\"]\s*,\s*)?['\"]([^'\"]+)['\"]")
 CODE_FOLDERS = {"model-paths": "models", "snapshot-paths": "snapshots", "test-paths": "tests", "analysis-paths": "analyses"}
@@ -43,7 +42,8 @@ def listing(project: Project) -> dict:
 
 
 def choices(project: Project, name: str) -> dict:
-    return _editable(project, name)["model"]
+    model = _editable(project, name)["model"]
+    return {**model, "source": models.current_id(project, model["source"])}
 
 
 def preview(project: Project, model: Model) -> dict:
@@ -125,7 +125,7 @@ def _paths(project: Project, name: str) -> dict[str, Path]:
 
 
 def _recipe_file(project: Project, name: str) -> Path:
-    return project.root / FOLDER / f"{name.lower()}.json"
+    return project.root / SHARED / f"{name.lower()}.json"
 
 
 def _read(path: Path) -> str | None:
@@ -161,7 +161,7 @@ def _valid(recipe, name: str) -> bool:
 def _recipes(project: Project) -> dict[str, dict]:
     """By lower-case name. One whose files are all gone was deleted by hand, so it's skipped."""
     found = {}
-    for path in (project.root / FOLDER).glob("*.json"):
+    for path in (project.root / SHARED).glob("*.json"):
         try:
             recipe = json.loads(path.read_text("utf-8"))
         except (OSError, ValueError):

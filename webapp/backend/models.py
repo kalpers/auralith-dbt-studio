@@ -78,8 +78,18 @@ def files(project: Project, model: Model) -> dict[str, str]:
     return {**texts, "yml": tests} if tests else texts
 
 
+def current_id(project: Project, unique_id: str) -> str:
+    """dbt's IDs include the project name, so a saved one is out of date once the project is renamed."""
+    nodes = project.read_artifact("manifest.json").get("nodes") or {}
+    if unique_id in nodes:
+        return unique_id
+    kind, name = unique_id.split(".")[0], unique_id.split(".")[-1]
+    return next((i for i, n in nodes.items() if n.get("resource_type") == kind and n.get("name") == name), unique_id)
+
+
 def _node(project: Project, unique_id: str) -> dict:
-    node = (project.read_artifact("manifest.json").get("nodes") or {}).get(unique_id) or {}
+    nodes = project.read_artifact("manifest.json").get("nodes") or {}
+    node = nodes.get(current_id(project, unique_id)) or {}
     if not node.get("relation_name") or not re.fullmatch(r"[\w.\- ]+", node.get("name", "")):
         raise ProjectError("That table isn't available. Run a build, then choose it again.")
     return node

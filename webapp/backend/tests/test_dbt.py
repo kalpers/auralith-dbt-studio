@@ -269,3 +269,21 @@ def test_text_column_missing_from_new_file(studio):
     studio.write("seeds/codes.csv", "postcode,n\n5,1\n")
     run = studio.build()
     assert run["ok"] and any("no longer in the CSV" in p["title"] for p in run["problems"])
+
+
+def test_page_title(studio):
+    title = lambda: studio.http.get("/api/project").json()["title"]
+    assert title() == "studio"
+    studio.write("dbt_studio/title.txt", "\ufeff My  Café \n")
+    assert title() == "My Café"
+    studio.write("dbt_studio/title.txt", " \n")
+    assert title() == "studio"
+
+
+def test_bad_project_name_is_explained(studio):
+    name = "My dbt Project"
+    studio.write("dbt_project.yml", f'name: {name}\nversion: "1.0"\nprofile: studio\n')
+    run = studio.build()
+    assert not run["ok"]
+    assert [p["title"] for p in run["problems"]] == [f"dbt can't use the project name “{name}”"], run["problems"]
+    assert "name: my_dbt_project." in run["problems"][0]["fix"]

@@ -12,7 +12,10 @@ export default function App() {
   const running = run?.state === 'running'
 
   const loadProject = useCallback(
-    () => api('/project').then(setProject).catch((e) => setError(e.message)),
+    () => api('/project').then((found) => {
+      document.title = found.title
+      setProject(found)
+    }).catch((e) => setError(e.message)),
     [],
   )
 
@@ -57,7 +60,7 @@ export default function App() {
 
   return (
     <main>
-      <h1>{project?.name ?? 'dbt Studio'}</h1>
+      <h1>{project?.title ?? 'dbt Studio'}</h1>
       {error && <p className="notice bad" role="alert">{error}</p>}
 
       <section>

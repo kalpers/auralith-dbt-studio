@@ -5,6 +5,8 @@ unrecognised falls through to a general message, and the raw text is always kept
 """
 import re
 
+from .excel import table_name
+
 REBUILD = "full_refresh"  # the UI offers "Rebuild from scratch" for this action
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -121,6 +123,10 @@ RULES = [
         "A column set to stay as text is no longer in the CSV", f"The setting names {m[1]}, but the file doesn't have it.",
         "If the column was renamed, upload the file again and choose “Keep as text” when asked. "
         "If it was removed on purpose, you can ignore this.")),
+    (r"[Pp]roject name '(.+?)'", lambda m, raw: problem(
+        f"dbt can't use the project name “{m[1]}”", "dbt's project name can't contain spaces.",
+        f"In dbt_project.yml, change the first setting to name: {table_name(m[1]).lower() or 'my_project'}. "
+        "To change the heading on this page, edit dbt_studio/title.txt instead.")),
     (r"YAML error: (.+)", lambda m, raw: problem(
         "A settings file has a formatting mistake", "dbt couldn't read one of the project's .yml files.",
         "This isn't caused by your CSV. Undo the last change to that file, or ask whoever wrote it.",
