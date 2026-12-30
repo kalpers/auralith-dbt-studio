@@ -27,8 +27,8 @@ def opened(project: Project):
         connection.close()
 
 
-def sample(connection, sql: str, ordered: bool = False) -> dict:
-    order = "order by all " if ordered else ""
+def sample(connection, sql: str, order: str = "") -> dict:
+    order = f"order by {order} " if order else ""
     cursor = connection.execute(f"select * from ({sql}\n) {order}limit {PREVIEW_ROWS + 1}")
     columns = [c[0] for c in cursor.description]
     rows = cursor.fetchall()

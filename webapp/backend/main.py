@@ -15,6 +15,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import library, models
 from .columns import keep_as_text
 from .excel import ChooseSheet
+from .failures import failing_rows
 from .project import Project, ProjectError
 from .runner import Busy, Runner
 from .seeds import MAX_BYTES, SeedExists, other_version, save_seed, swap_version
@@ -120,6 +121,11 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
                     return {"name": node["name"], **sample(connection, f"select * from {relation}")}
                 except duckdb.Error as exc:
                     raise ProjectError(f"The table couldn't be read: {exc}")
+
+    @app.get("/api/failures/{test_id}")
+    def failures(test_id: str):
+        with runner.exclusive():
+            return failing_rows(project, test_id)
 
     @app.get("/api/lineage")
     def lineage():

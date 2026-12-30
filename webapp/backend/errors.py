@@ -166,11 +166,18 @@ def explain(raw: str) -> dict:
                    "The full message from dbt is below.", raw)
 
 
+def plain_name(column: str) -> str:
+    """dbt keeps the quotes in the name when a column is marked "quote: true"."""
+    if len(column) > 2 and column[0] == column[-1] == '"':
+        return column[1:-1].replace('""', '"')
+    return column
+
+
 def explain_test(node: dict, failures) -> dict:
     """A failed data test. dbt's own message is only "Error"."""
     meta = node.get("test_metadata") or {}
     kwargs = meta.get("kwargs") or {}
-    column = node.get("column_name") or kwargs.get("column_name") or "the column"
+    column = plain_name(node.get("column_name") or kwargs.get("column_name") or "the column")
     table = (node.get("attached_node") or "").split(".")[-1] or "the table"
     count = failures or 0
     kind = meta.get("name")

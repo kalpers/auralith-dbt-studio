@@ -153,6 +153,7 @@ def summarise(code: int, stdout: str, stderr: str, artifact: dict, manifest: dic
             "problem": None,
         }
         if row["type"] == "test":
+            row["can_show"] = item["status"] in {"fail", "warn"}
             attached = [node["attached_node"]] if node.get("attached_node") else (node.get("depends_on") or {}).get("nodes") or []
             row["checks"] = [(nodes.get(a) or {}).get("name") or a.split(".")[-1] for a in attached]
         message = item.get("message") or ""
@@ -181,9 +182,12 @@ def summarise(code: int, stdout: str, stderr: str, artifact: dict, manifest: dic
 
     failed = {r["id"]: r["name"] for r in results if r["status"] == "error"}
     failed_names = set(failed.values())
+    checked = {name for r in results if r["status"] == "error" for name in r.get("checks", ())}
     for row in results:
         if row["status"] == "skipped":
             row["blocked_by"] = _blockers(row["id"], nodes, failed_names)
+            # dbt also stops when a check fails on something the model reads from.
+            row["blocked_by_checks"] = [] if row["blocked_by"] else _blockers(row["id"], nodes, checked)
 
     problems = []
     for block in blocks:

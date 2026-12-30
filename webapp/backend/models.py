@@ -90,7 +90,7 @@ def preview(project: Project, model: Model) -> dict:
         try:
             return {
                 "sql": query.dbt_sql(),
-                **sample(connection, query.preview_sql(), ordered=model.summary),
+                **sample(connection, query.preview_sql(), order="all" if model.summary else ""),
                 "checks": _run_checks(connection, query.preview_sql(), model),
                 "filters": query.filter_effect(connection) if model.filters else None,
                 "summary": query.summary_effect(connection) if model.summary else None,

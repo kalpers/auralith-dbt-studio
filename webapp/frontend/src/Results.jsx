@@ -22,12 +22,11 @@ export default function Results({ run, onRebuild }) {
   }
 
   const canRebuild = !run.full_refresh
+  const outcome = describe(run)
   return (
     <section aria-live="polite">
       <h2>Results</h2>
-      <p className={`notice ${run.ok ? 'good' : 'bad'}`}>
-        {run.ok ? 'The build succeeded' : 'The build failed'} in {run.seconds} s{counts(run.results)}.
-      </p>
+      <p className={`notice ${outcome.kind}`}>{outcome.text} in {run.seconds} s{counts(run.results)}.</p>
       <p className="muted">Started {new Date(run.started_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</p>
 
       {run.problems.map((p, i) => (
@@ -42,13 +41,16 @@ export default function Results({ run, onRebuild }) {
           <div className="row">
             <span className={`status ${r.status}`}>{LABELS[r.status] ?? r.status}</span>
             <strong>{r.name}</strong>
-            <span className="muted">{r.type}</span>
+            <span className="muted">{r.type === 'test' ? 'check' : r.type}</span>
             {r.can_preview && <button className="end" onClick={() => show(r.id)}>View rows</button>}
           </div>
           {r.problem && <Problem problem={r.problem} seed={r.name} onRebuild={canRebuild && onRebuild} />}
+          {r.can_show && <FailingRows id={r.id} />}
           {r.status === 'skipped' && (
             <p className="muted">
-              {r.blocked_by?.length ? `Not built because ${r.blocked_by.join(' and ')} failed.` : 'Not built because something it depends on failed.'}
+              {r.blocked_by?.length ? `Not built because ${r.blocked_by.join(' and ')} failed.`
+                : r.blocked_by_checks?.length ? `Not built because a check on ${r.blocked_by_checks.join(' and ')} didn’t pass.`
+                : 'Not built because something it depends on failed.'}
             </p>
           )}
         </div>
@@ -59,6 +61,54 @@ export default function Results({ run, onRebuild }) {
 
       {run.log && <details><summary>Full dbt output</summary><pre>{run.log}</pre></details>}
     </section>
+  )
+}
+
+// A check that found bad rows isn't a broken build, but one that couldn't run is.
+function describe(run) {
+  if (run.ok) return { kind: 'good', text: 'The build succeeded' }
+  const checks = run.results.filter((r) => r.can_show && r.status === 'error').length
+  const broken = run.problems.some((p) => p.level !== 'warn') || run.results.some((r) => !r.can_show && r.status === 'error')
+  if (!checks || broken) return { kind: 'bad', text: 'The build failed' }
+  const found = `${checks} ${checks === 1 ? 'check' : 'checks'} found problems`
+  const missing = run.results.filter((r) => r.type !== 'test' && r.status === 'skipped').length
+  return {
+    kind: 'warn',
+    text: missing ? `${found}, so ${missing} ${missing === 1 ? 'table wasn’t' : 'tables weren’t'} built. Finished` : `Everything was built, but ${found}. Finished`,
+  }
+}
+
+function FailingRows({ id }) {
+  const [table, setTable] = useState(null)
+  const [error, setError] = useState('')
+
+  async function show() {
+    setError('')
+    try {
+      setTable(await api(`/failures/${encodeURIComponent(id)}`))
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+
+  if (!table) {
+    return (
+      <div className="choices">
+        <button onClick={show}>Show these rows</button>
+        {error && <p className="notice bad" role="alert">{error}</p>}
+      </div>
+    )
+  }
+  return (
+    <div className="choices">
+      <div className="row">
+        <span className="muted">
+          {table.truncated ? `First ${table.rows.length} of ${table.total.toLocaleString()} rows` : `${table.total} ${table.total === 1 ? 'row' : 'rows'}`} in {table.name}
+        </span>
+        <button onClick={() => setTable(null)}>Hide</button>
+      </div>
+      <Rows table={table} />
+    </div>
   )
 }
 
@@ -110,13 +160,14 @@ function Preview({ table, onClose }) {
 }
 
 export function Rows({ table }) {
+  const checked = (name) => (table.column && name.toLowerCase() === table.column.toLowerCase() ? 'checked' : '')
   return (
     <div className="scroll">
       <table>
-        <thead><tr>{table.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
+        <thead><tr>{table.columns.map((c, i) => <th key={i} className={checked(c)}>{c}</th>)}</tr></thead>
         <tbody>
           {table.rows.map((row, i) => (
-            <tr key={i}>{row.map((v, j) => <td key={j} className={typeof v === 'number' ? 'number' : ''}>{v === null ? <em>blank</em> : String(v)}</td>)}</tr>
+            <tr key={i}>{row.map((v, j) => <td key={j} className={`${typeof v === 'number' ? 'number' : ''} ${checked(table.columns[j])}`}>{v === null ? <em>blank</em> : String(v)}</td>)}</tr>
           ))}
         </tbody>
       </table>

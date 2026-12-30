@@ -68,3 +68,4 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .lineage button.failed { border-color: var(--bad); }
 .lineage button[aria-pressed=true] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .lineage .faded { opacity: .3; }
+.checked { color: var(--warn); font-weight: 600; }
