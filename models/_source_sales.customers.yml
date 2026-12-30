@@ -1,0 +1,14 @@
+sources:
+- name: sales
+  schema: sales
+  tables:
+  - name: customers
+    columns:
+    - name: id
+      data_type: integer
+    - name: customer
+      data_type: text
+    - name: segment
+      data_type: text
+    - name: region_id
+      data_type: integer

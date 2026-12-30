@@ -1,0 +1,14 @@
+sources:
+- name: sales
+  schema: sales
+  tables:
+  - name: products
+    columns:
+    - name: id
+      data_type: integer
+    - name: category
+      data_type: text
+    - name: product
+      data_type: text
+    - name: unit_cost
+      data_type: numeric(10,2)

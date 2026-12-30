@@ -1,0 +1,16 @@
+sources:
+- name: sales
+  schema: sales
+  tables:
+  - name: orders
+    columns:
+    - name: id
+      data_type: integer
+    - name: order_date
+      data_type: date
+    - name: customer_id
+      data_type: integer
+    - name: channel_id
+      data_type: integer
+    - name: is_returned
+      data_type: boolean

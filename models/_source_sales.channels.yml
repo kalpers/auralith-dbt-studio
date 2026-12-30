@@ -1,0 +1,10 @@
+sources:
+- name: sales
+  schema: sales
+  tables:
+  - name: channels
+    columns:
+    - name: id
+      data_type: integer
+    - name: channel
+      data_type: text
