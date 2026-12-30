@@ -8,7 +8,7 @@ const FAILURES = {
   unique: (n) => `${n.toLocaleString()} ${n === 1 ? 'value is' : 'values are'} repeated`,
   accepted: (n) => `${n.toLocaleString()} ${n === 1 ? 'value is' : 'values are'} not on the list`,
 }
-const BLANK = { keep: true, trim: false, case: '', not_null: false, unique: false, accepted: false, values: '' }
+const BLANK = { keep: true, trim: false, case: '', not_null: false, unique: false, accepted: false, values: '', total: '', period: '' }
 const CHECKS = { not_null: 'No blanks', unique: 'No duplicates', accepted: 'Only these values' }
 
 export default function Builder({ disabled }) {
@@ -17,6 +17,8 @@ export default function Builder({ disabled }) {
   const [name, setName] = useState('')
   const [columns, setColumns] = useState([])
   const [join, setJoin] = useState(null) // { source, left, right, keep }
+  const [summary, setSummary] = useState(false)
+  const [countName, setCountName] = useState(null) // null when rows aren't counted
   const [preview, setPreview] = useState(null)
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -63,6 +65,8 @@ export default function Builder({ disabled }) {
     const main = await restore(choices.source, 'main')
     const other = choices.join ? await restore(choices.join.source, 'join') : []
     choose(choices.source, [...main, ...other], choices.join)
+    setSummary(choices.summary)
+    setCountName(choices.count_name)
     setName(choices.name)
     setEditing(model)
     setTables(found.filter((t) => t.name !== model.name))
@@ -88,11 +92,13 @@ export default function Builder({ disabled }) {
     setSource(id)
     setColumns(found)
     setJoin(joined)
+    setSummary(false)
+    setCountName(null)
     setPreview(null)
   }
 
   const load = async (id, table) =>
-    (await api(`/sources/${encodeURIComponent(id)}`)).map((c) => ({ ...BLANK, ...c, table }))
+    (await api(`/sources/${encodeURIComponent(id)}`)).map((c) => ({ ...BLANK, ...c, tidy: c.name, table }))
 
   const combine = (id) => attempt(async () => {
     const main = columns.filter((c) => c.table === 'main')
@@ -111,9 +117,17 @@ export default function Builder({ disabled }) {
       for (let n = 2; taken.has(unique.toLowerCase()); n++) unique = `${base}_${n}`
       taken.add(unique.toLowerCase())
       // The matching column would only repeat the one in the first table.
-      return { ...c, name: unique, keep: c.source !== right }
+      return { ...c, name: unique, tidy: unique, keep: !summary && c.source !== right }
     })])
   })
+
+  function summarize(on) {
+    setSummary(on)
+    setCountName(on ? 'row_count' : null)
+    // Start a summary from nothing: a column left in by accident would stop rows being grouped together.
+    setColumns(columns.map((c) => ({ ...c, name: c.tidy ?? c.name, keep: !on, total: '', period: '' })))
+    setPreview(null)
+  }
 
   const tableName = (id) => tables.find((t) => t.id === id)?.name ?? ''
   const changeJoin = (values) => { setJoin({ ...join, ...values }); setPreview(null) }
@@ -135,9 +149,12 @@ export default function Builder({ disabled }) {
     source,
     editing: editing !== null,
     join,
+    summary,
+    count_name: summary && countName !== null ? countName.trim() : null,
     name: name.trim(),
     columns: columns.filter((c) => c.keep).map((c) => ({
       table: c.table, source: c.source, name: c.name.trim(), trim: c.trim, case: c.case, not_null: c.not_null, unique: c.unique,
+      total: summary ? c.total : '', period: summary ? c.period : '',
       accepted: c.accepted ? c.values.split('\n') : null,
     })),
   })
@@ -216,12 +233,32 @@ export default function Builder({ disabled }) {
                 </label>
               </>
             )}
+            <div className="field">
+              <label>
+                <input type="checkbox" checked={summary} onChange={(e) => summarize(e.target.checked)} /> Summarize with totals
+              </label>
+              {summary && (
+                <>
+                  <p className="muted">
+                    Tick the columns you need. “Group by” gives one row for each value, such as each customer or month. The other choices work out a figure for each group.
+                  </p>
+                  <div className="row">
+                    <label>
+                      <input type="checkbox" checked={countName !== null} onChange={(e) => { setCountName(e.target.checked ? 'row_count' : null); setPreview(null) }} /> Count the rows
+                    </label>
+                    {countName !== null && (
+                      <label>Name <input type="text" size="18" value={countName} onChange={(e) => { setCountName(e.target.value); setPreview(null) }} /></label>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
             {columns.map((c, i) => (
               <Fragment key={`${c.table} ${c.source}`}>
                 {join && (i === 0 || columns[i - 1].table !== c.table) && (
                   <h3 className="table-name">From {tableName(c.table === 'main' ? source : join.source)}</h3>
                 )}
-                <ColumnChoices column={c} label={c.table === 'main' ? c.source : `${tableName(join.source)} ${c.source}`} onChange={(values) => change(i, values)} />
+                <ColumnChoices column={c} summary={summary} label={c.table === 'main' ? c.source : `${tableName(join.source)} ${c.source}`} onChange={(values) => change(i, values)} />
               </Fragment>
             ))}
           </>
@@ -239,7 +276,10 @@ export default function Builder({ disabled }) {
       {preview && (
         <div className="preview">
           <h3>Preview</h3>
-          {preview.join && <JoinEffect join={preview.join} />}
+          {preview.join && <JoinEffect join={preview.join} summary={preview.summary} />}
+          {preview.summary && (
+            <p>{preview.summary.before.toLocaleString()} {preview.summary.before === 1 ? 'row is' : 'rows are'} summarized into {preview.summary.after.toLocaleString()}.</p>
+          )}
           {preview.checks.map((c) => (
             <p key={`${c.column} ${c.check}`} className={c.failures ? 'warn' : 'good'}>
               {c.column}, {CHECKS[c.check].toLowerCase()}: {c.failures ? FAILURES[c.check](c.failures) : 'passes'}
@@ -267,23 +307,23 @@ function guessMatch(main, other, name) {
   return link ? { left: link.source, right: id.source } : { left: '', right: '' }
 }
 
-function JoinEffect({ join: j }) {
+function JoinEffect({ join: j, summary }) {
   const rows = (n, one = 'row', many = 'rows') => `${n.toLocaleString()} ${n === 1 ? one : many}`
   return (
     <>
-      <p>{j.main} has {rows(j.rows)}. The result has {rows(j.result)}.</p>
+      <p>{j.main} has {rows(j.rows)}. {summary ? 'Combined, that makes' : 'The result has'} {rows(j.result)}.</p>
       {j.rows > 0 && j.unmatched === j.rows && (
         <p className="warn">Nothing matches. Check that you chose the right column in each table.</p>
       )}
       {j.unmatched > 0 && j.unmatched < j.rows && (
         <p className="warn">
-          {rows(j.unmatched, 'row has', 'rows have')} no match in {j.other}, so {j.keep === 'all' ? 'its columns are blank there' : 'they’re left out'}.
+          {rows(j.unmatched, 'row has', 'rows have')} no match in {j.other}, so {j.unmatched === 1 ? 'it' : 'they'} {j.keep === 'all' ? `${j.unmatched === 1 ? 'has' : 'have'} blanks for the ${j.other} columns` : `${j.unmatched === 1 ? 'is' : 'are'} left out`}.
         </p>
       )}
       {j.repeated > 0 && (
         <p className="warn">
           {rows(j.repeated, 'row matches', 'rows match')} more than one row in {j.other}, which adds {rows(j.extra, 'extra row', 'extra rows')}.
-          Totals would count the repeated rows more than once.
+          {summary ? `Totals and counts of ${j.main} will be too high.` : 'Totals would count the repeated rows more than once.'}
         </p>
       )}
       {!j.unmatched && !j.repeated && <p className="good">Every row matches exactly once.</p>}
@@ -291,7 +331,26 @@ function JoinEffect({ join: j }) {
   )
 }
 
-function ColumnChoices({ column: c, label, onChange }) {
+// Each choice is a total, or a group with an optional period.
+const USES = {
+  text: [['', 'Group by'], ['distinct', 'Count different values']],
+  number: [['sum', 'Total'], ['average', 'Average'], ['min', 'Smallest'], ['max', 'Largest'], ['distinct', 'Count different values'], ['', 'Group by']],
+  date: [[':month', 'Group by month'], [':quarter', 'Group by quarter'], [':year', 'Group by year'], [':day', 'Group by day'], ['min', 'Earliest'], ['max', 'Latest'], ['distinct', 'Count different values']],
+  other: [['', 'Group by'], ['distinct', 'Count different values']],
+}
+const PREFIX = { sum: 'total_', average: 'average_', distinct: 'number_of_' }
+
+function used(c, use) {
+  const [total, period = ''] = use.split(':')
+  const extremes = c.kind === 'date' ? { min: 'first_', max: 'last_' } : { min: 'smallest_', max: 'largest_' }
+  const prefix = total ? { ...PREFIX, ...extremes }[total] : ''
+  return { total, period, name: `${prefix}${c.tidy}${period ? `_${period}` : ''}` }
+}
+
+// An ID is a number that nobody wants added up.
+const firstUse = (c) => (c.kind === 'number' && /(^|_)id$/.test(c.tidy) ? '' : USES[c.kind][0][0])
+
+function ColumnChoices({ column: c, summary, label, onChange }) {
   const tick = (key, label) => (
     <label key={key}>
       <input type="checkbox" checked={c[key]} onChange={(e) => onChange({ [key]: e.target.checked })} /> {label}
@@ -301,7 +360,7 @@ function ColumnChoices({ column: c, label, onChange }) {
     <div className="item" role="group" aria-label={label}>
       <div className="row">
         <label>
-          <input type="checkbox" checked={c.keep} onChange={(e) => onChange({ keep: e.target.checked })} /> <strong>{c.source}</strong>
+          <input type="checkbox" checked={c.keep} onChange={(e) => onChange({ keep: e.target.checked, ...(summary && e.target.checked ? used(c, firstUse(c)) : {}) })} /> <strong>{c.source}</strong>
         </label>
         {c.keep && (
           <label className="end">
@@ -309,6 +368,14 @@ function ColumnChoices({ column: c, label, onChange }) {
           </label>
         )}
       </div>
+      {c.keep && summary && (
+        <div className="row choices">
+          <span className="muted">Use it to</span>
+          <select aria-label="Use it to" value={c.period ? `:${c.period}` : c.total} onChange={(e) => onChange(used(c, e.target.value))}>
+            {USES[c.kind].map(([use, text]) => <option key={use} value={use}>{text}</option>)}
+          </select>
+        </div>
+      )}
       {c.keep && c.text && (
         <div className="row choices">
           <span className="muted">Clean up</span>

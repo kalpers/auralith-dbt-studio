@@ -28,6 +28,9 @@ class Column(BaseModel):
     not_null: bool = False
     unique: bool = False
     accepted: list[str] | None = None
+    # Only used in a summary. With no total, the column is one of those grouped by.
+    total: Literal["", "sum", "average", "min", "max", "distinct"] = ""
+    period: Literal["", "day", "month", "quarter", "year"] = ""
 
 
 class Join(BaseModel):
@@ -43,6 +46,8 @@ class Model(BaseModel):
     name: str
     columns: list[Column]
     join: Join | None = None
+    summary: bool = False  # one row for each combination of the grouped columns
+    count_name: str | None = None  # in a summary, a column that counts the rows
     editing: bool = False  # the name belongs to a model being changed
 
 
@@ -65,7 +70,7 @@ def columns(project: Project, source: str) -> list[dict]:
         while tidy in taken:
             tidy, extra = f"{base}_{extra}", extra + 1
         taken.add(tidy)
-        result.append({"source": name, "name": tidy, "text": kind == "VARCHAR"})
+        result.append({"source": name, "name": tidy, "text": kind == "VARCHAR", "kind": _kind(kind)})
     return result
 
 
@@ -80,8 +85,9 @@ def preview(project: Project, model: Model) -> dict:
         try:
             return {
                 "sql": _sql(model, nodes, cast),
-                **sample(connection, query),
+                **sample(connection, query, ordered=model.summary),
                 "checks": _run_checks(connection, query, model),
+                "summary": _summary_effect(connection, model, nodes, relations, cast, query) if model.summary else None,
                 "join": _join_effect(connection, model, nodes, relations, cast) if model.join else None,
             }
         except duckdb.Error as exc:
@@ -139,7 +145,7 @@ def _check(project: Project, model: Model, available: dict[str, dict[str, str]])
         raise ProjectError("Name the model using only letters, numbers and underscores, starting with a letter.")
     if not model.editing and model.name.lower() in project.model_names() | {p.stem.lower() for p in project.seed_files()}:
         raise ProjectError(f"Something is already called “{model.name}”. Choose another name.")
-    if not model.columns:
+    if not model.columns and not (model.summary and model.count_name is not None):
         raise ProjectError("Keep at least one column.")
     if model.join:
         for table, key in (("main", model.join.left), ("join", model.join.right)):
@@ -148,11 +154,20 @@ def _check(project: Project, model: Model, available: dict[str, dict[str, str]])
             if JINJA.search(key):
                 raise ProjectError(f"dbt can't use the column name “{key}”. Rename it in the source file.")
     seen = set()
+    if model.summary and model.count_name is not None:
+        if not NAME.fullmatch(model.count_name):
+            raise ProjectError("Name the row count using only letters, numbers and underscores, starting with a letter.")
+        seen.add(model.count_name.lower())
     for column in model.columns:
         if column.source not in available.get(column.table, {}):
             raise ProjectError(f"The table no longer has a column called “{column.source}”. Choose the table again.")
         if JINJA.search(column.source):
             raise ProjectError(f"dbt can't use the column name “{column.source}”. Rename it in the source file.")
+        kind = _kind(available[column.table][column.source])
+        if model.summary and column.total in {"sum", "average"} and kind != "number":
+            raise ProjectError(f"“{column.source}” doesn't hold numbers, so it can't be added up or averaged.")
+        if model.summary and column.period and (kind != "date" or column.total):
+            raise ProjectError(f"“{column.source}” can't be grouped by {column.period}, because it doesn't hold dates.")
         if not NAME.fullmatch(column.name):
             raise ProjectError(f"“{column.name}” can't be a column name. Use only letters, numbers and underscores, starting with a letter.")
         if column.name.lower() in seen:
@@ -178,13 +193,30 @@ def _quote(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def _expression(column: Column, prefix: str) -> str:
+def _kind(duckdb_type: str) -> str:
+    if duckdb_type == "VARCHAR":
+        return "text"
+    if duckdb_type == "DATE" or duckdb_type.startswith("TIMESTAMP"):
+        return "date"
+    if re.fullmatch(r"U?(TINY|SMALL|BIG|HUGE)?INT(EGER)?|FLOAT|DOUBLE|DECIMAL.*", duckdb_type):
+        return "number"
+    return "other"
+
+
+TOTALS = {"sum": "sum({})", "average": "avg({})", "min": "min({})", "max": "max({})", "distinct": "count(distinct {})"}
+
+
+def _expression(column: Column, prefix: str, summary: bool) -> str:
     plain = prefix + _quote(column.source)
     text = plain
     if column.trim:
         text = f"nullif(trim({text}), '')"  # only spaces means blank
     if column.case:
         text = f"{column.case}({text})"
+    if summary and column.total:
+        text = TOTALS[column.total].format(text)
+    elif summary and column.period:
+        text = f"cast({text} as date)" if column.period == "day" else f"cast(date_trunc('{column.period}', {text}) as date)"
     return text if text == plain and column.source == column.name else f"{text} as {_quote(column.name)}"
 
 
@@ -203,13 +235,24 @@ def _keys(model: Model, nodes: dict, cast: bool) -> tuple[str, str]:
 
 
 def _select(model: Model, nodes: dict, relations: dict[str, str], cast: bool) -> str:
+    names = {table: _quote(node["name"]) for table, node in nodes.items()}
+    shown = [_expression(c, names[c.table] + "." if model.join else "", model.summary) for c in model.columns]
+    if model.summary and model.count_name is not None:
+        shown.append(f"count(*) as {_quote(model.count_name)}")
+    grouped = [str(i) for i, c in enumerate(model.columns, start=1) if model.summary and not c.total]
+    return (
+        "select\n    " + ",\n    ".join(shown) + _from(model, nodes, relations, cast)
+        + (f"\ngroup by {', '.join(grouped)}" if grouped else "")
+    )
+
+
+def _from(model: Model, nodes: dict, relations: dict[str, str], cast: bool) -> str:
     if not model.join:
-        return "select\n    " + ",\n    ".join(_expression(c, "") for c in model.columns) + f"\nfrom {relations['main']}"
+        return f"\nfrom {relations['main']}"
     names = {table: _quote(node["name"]) for table, node in nodes.items()}
     left, right = _keys(model, nodes, cast)
     return (
-        "select\n    " + ",\n    ".join(_expression(c, names[c.table] + ".") for c in model.columns)
-        + f"\nfrom {relations['main']} as {names['main']}"
+        f"\nfrom {relations['main']} as {names['main']}"
         + f"\n{'left' if model.join.keep == 'all' else 'inner'} join {relations['join']} as {names['join']}"
         + f"\n    on {left} = {right}"
     )
@@ -217,6 +260,12 @@ def _select(model: Model, nodes: dict, relations: dict[str, str], cast: bool) ->
 
 def _sql(model: Model, nodes: dict, cast: bool) -> str:
     return _select(model, nodes, {t: "{{ ref('" + n["name"] + "') }}" for t, n in nodes.items()}, cast) + "\n"
+
+
+def _summary_effect(connection, model: Model, nodes: dict, relations: dict[str, str], cast: bool, query: str) -> dict:
+    before = connection.execute("select count(*)" + _from(model, nodes, relations, cast)).fetchone()[0]
+    after = connection.execute(f"select count(*) from ({query}\n)").fetchone()[0]
+    return {"before": before, "after": after}
 
 
 def _join_effect(connection, model: Model, nodes: dict, relations: dict[str, str], cast: bool) -> dict:

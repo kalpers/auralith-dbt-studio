@@ -37,6 +37,8 @@ Tests (real dbt runs, in temporary folders):
   edited by hand can no longer be changed from the page.
 - A model can combine two tables, matched on one column from each. The preview counts rows that are dropped, left
   blank or repeated.
+- A model can also be a summary: grouped columns, totals and a row count. Previews show numbers to 15 digits, as
+  Excel does; the stored values aren't rounded.
 - Error wording lives in `backend/errors.py`. Unrecognised errors show dbt's own text.
 - `.studio/` holds the last result and one earlier version of each changed seed or model, for Undo.
 - There is no login. The server only listens on this computer and refuses other websites.
