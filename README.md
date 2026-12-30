@@ -102,5 +102,10 @@ To change the page's title, edit `dbt_studio\title.txt`.
 ## For developers
 
 The backend is FastAPI, the frontend is React, and dbt runs through its command line (`dbt-oss`). It's an ordinary dbt
-project, so you can also run `.venv\Scripts\dbt build` yourself. How the app works and how to run its tests are
+project, so you can also run `.venv\Scripts\dbt build` yourself.
+
+GitHub runs `dbt build` on every push to `main` and every pull request, in a temporary database. Results are on the
+repository's **Actions** tab, and the steps are in `.github/workflows/dbt-check.yml`.
+
+How the app works and how to run its tests are
 in [webapp/README.md](webapp/README.md).
