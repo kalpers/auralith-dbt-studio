@@ -21,10 +21,11 @@ export default function App() {
     [],
   )
 
+  useEffect(() => { loadProject() }, [loadProject, changes, running]) // what uses a seed can change
+
   useEffect(() => {
-    loadProject()
     api('/build').then(setRun).catch((e) => setError(e.message))
-  }, [loadProject])
+  }, [])
 
   useEffect(() => {
     if (!running) return
@@ -67,7 +68,7 @@ export default function App() {
 
       <section>
         <h2>Seeds</h2>
-        {project && <Seeds seeds={project.seeds} disabled={running} onSaved={() => { loadProject(); setChanges((n) => n + 1) }} />}
+        {project && <Seeds seeds={project.seeds} deleted={project.deleted_seeds} disabled={running} onSaved={() => setChanges((n) => n + 1)} />}
       </section>
 
       <section>

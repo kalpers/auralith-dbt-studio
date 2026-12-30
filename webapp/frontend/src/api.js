@@ -17,6 +17,10 @@ export const startBuild = (fullRefresh) => post('/build', { full_refresh: fullRe
 
 export const swapSeed = (name) => api(`/seeds/${encodeURIComponent(name)}/swap`, { method: 'POST' })
 
+export const deleteSeed = (name, dropTable) => post(`/seeds/${encodeURIComponent(name)}/delete`, { drop_table: dropTable })
+
+export const restoreSeed = (name) => api(`/seeds/${encodeURIComponent(name)}/restore`, { method: 'POST' })
+
 const post = (path, body, method = 'POST') =>
   api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 

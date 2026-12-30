@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import library, models
+from . import library, models, seed_bin
 from .columns import keep_as_text
 from .excel import ChooseSheet
 from .failures import failing_rows
@@ -77,12 +77,15 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
 
     @app.get("/api/project")
     def get_project():
+        users = library.used_by(project)
         return {
             "title": project.title,
             "seeds": [
-                {"name": p.stem, "bytes": p.stat().st_size, "other_version": other_version(project, p.stem)}
+                {"name": p.stem, "bytes": p.stat().st_size, "other_version": other_version(project, p.stem),
+                 "used_by": users.get(p.stem.lower(), [])}
                 for p in project.seed_files()
             ],
+            "deleted_seeds": seed_bin.deleted(project),
         }
 
     @app.post("/api/seeds")
@@ -95,6 +98,16 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
     def swap(name: str):
         with runner.exclusive():
             return swap_version(project, name)
+
+    @app.post("/api/seeds/{name}/delete")
+    def delete_seed(name: str, options: DeleteOptions):
+        with runner.exclusive():
+            return seed_bin.delete(project, name, options.drop_table)
+
+    @app.post("/api/seeds/{name}/restore")
+    def restore_seed(name: str):
+        with runner.exclusive():
+            return seed_bin.restore(project, name)
 
     @app.post("/api/seeds/{name}/text")
     def keep_text(name: str, body: TextColumns):

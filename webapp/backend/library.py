@@ -37,9 +37,9 @@ def listing(project: Project) -> dict:
             "used_by": _users(parents, name),
             "other_version": _kept_kind(project, name),
         })
-    taken = _taken(project)
+    names = taken(project)
     kept = (project.private / "models" / "undo").glob("*.json")
-    return {"models": found, "deleted": sorted(p.stem for p in kept if p.stem not in taken)}
+    return {"models": found, "deleted": sorted(p.stem for p in kept if p.stem not in names)}
 
 
 def choices(project: Project, name: str) -> dict:
@@ -91,10 +91,10 @@ def delete(project: Project, name: str, drop_table: bool) -> dict:
     recipe = _editable(project, name)
     users = _users(_parents(project, _recipes(project)), name.lower())
     if users:
-        raise ProjectError(f"“{name}” can't be deleted because {_and(users)} {'uses' if len(users) == 1 else 'use'} it.")
+        raise ProjectError(f"“{name}” can't be deleted because {name_list(users)} {'uses' if len(users) == 1 else 'use'} it.")
     current = _current(project, recipe)
     # The table goes first: if that fails, the model and its undo are still as they were.
-    dropped = _drop(project, recipe["model"]["name"]) if drop_table else False
+    dropped = remove_table(project, "model", recipe["model"]["name"]) if drop_table else False
     _keep(project, "undo", current)
     _put(project, {"recipe": recipe, "texts": {}})
     _kept(project, "redo", name).unlink(missing_ok=True)
@@ -109,7 +109,7 @@ def swap(project: Project, name: str) -> dict:
         raise ProjectError("There is no other version of this model to go back to.")
     recipe = _recipes(project).get(name.lower())
     if recipe is None:
-        if name.lower() in _taken(project):
+        if name.lower() in taken(project):
             raise ProjectError(f"Something else is now called “{name}”, so the deleted model can't come back.")
         _refuse_existing(project, version["recipe"]["model"]["name"])
         _put(project, version)
@@ -265,7 +265,7 @@ def _refuse_existing(project: Project, name: str):
             raise ProjectError(f"{path.name} already exists in the {path.parent.name} folder. Choose another name.")
 
 
-def _taken(project: Project) -> set[str]:
+def taken(project: Project) -> set[str]:
     return project.model_names() | {p.stem.lower() for p in project.seed_files()}
 
 
@@ -337,6 +337,15 @@ def _parents(project: Project, recipes: dict[str, dict]) -> dict[str, set[str]]:
     return parents
 
 
+def used_by(project: Project) -> dict[str, list[str]]:
+    """What reads from each thing in the project, by lower-case name."""
+    users: dict[str, list[str]] = {}
+    for user, sources in sorted(_parents(project, _recipes(project)).items()):
+        for source in sources - {user}:
+            users.setdefault(source, []).append(user)
+    return users
+
+
 def _users(parents: dict[str, set[str]], name: str) -> list[str]:
     return sorted(user for user, sources in parents.items() if name in sources and user != name)
 
@@ -357,26 +366,26 @@ def _check_edit(project: Project, recipe: dict, model: Model):
             raise ProjectError(f"“{name}” can't use “{source}”, because that would make it depend on itself.")
 
 
-def _drop(project: Project, name: str) -> bool:
-    """Remove the model's table. The caller holds the runner's lock, so dbt isn't running."""
+def remove_table(project: Project, kind: str, name: str) -> bool:
+    """Remove the table of a seed or model. The caller holds the runner's lock, so dbt isn't running."""
     nodes = (project.read_artifact("manifest.json").get("nodes") or {}).values()
-    node = next((n for n in nodes if n.get("resource_type") == "model" and n.get("name") == name), None)
+    node = next((n for n in nodes if n.get("resource_type") == kind and n.get("name") == name), None)
     path = project.warehouse()
     if not node or not node.get("relation_name") or not path.is_file():
         return False
     try:
         with duckdb.connect(str(path)) as connection:
-            kind = connection.execute(
+            found = connection.execute(
                 "select table_type from information_schema.tables where table_schema = ? and table_name = ?",
                 [node["schema"], node.get("alias") or name]).fetchone()
-            if not kind:
+            if not found:
                 return False
-            connection.execute(f"drop {'view' if kind[0] == 'VIEW' else 'table'} {node['relation_name']}")
+            connection.execute(f"drop {'view' if found[0] == 'VIEW' else 'table'} {node['relation_name']}")
             return True
     except duckdb.Error as exc:
         raise ProjectError(f"The table couldn't be removed, so nothing was deleted. Close anything else using the database and try again. ({exc})")
 
 
-def _and(names: list[str]) -> str:
+def name_list(names: list[str]) -> str:
     quoted = [f"“{n}”" for n in names]
     return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"

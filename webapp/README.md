@@ -40,7 +40,8 @@ Tests (real dbt runs, in temporary folders):
 - A model can also be a summary: grouped columns, totals and a row count. Previews show numbers to 15 digits, as
   Excel does; the stored values aren't rounded.
 - Error wording lives in `backend/errors.py`. Unrecognised errors show dbt's own text.
-- `.studio/` holds the last result and one earlier version of each changed seed or model, for Undo.
+- `.studio/` holds the last result and one earlier version of each changed or deleted seed or model, for Undo.
+  Delete `.studio/deleted/` to remove deleted seeds from this computer for good.
 - "How tables connect" is worked out from the files and dbt's manifest, so it includes models that aren't built yet.
 - "Show these rows" on a failed check runs dbt's own compiled SQL, read-only, to find them.
 - There is no login. The server only listens on this computer and refuses other websites.

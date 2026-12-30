@@ -44,6 +44,18 @@ def _settings_file(seed: Path) -> Path:
     return seed.with_name(f"_{seed.stem}_columns.yml")
 
 
+def app_settings(seed: Path) -> Path | None:
+    """The app's own settings file for this seed, unless someone has added other seeds to it."""
+    path = _settings_file(seed)
+    try:
+        text = path.read_text("utf-8")
+        content = yaml.safe_load(text)
+        names = [str(entry["name"]).lower() for entry in content["seeds"]]
+    except (OSError, ValueError, yaml.YAMLError, KeyError, TypeError):
+        return None
+    return path if text.startswith(HEADER) and names == [seed.stem.lower()] and set(content) == {"seeds"} else None
+
+
 def _entries(project: Project, name: str):
     """(file, entry) for each place the project's YAML describes this seed."""
     config = project.config

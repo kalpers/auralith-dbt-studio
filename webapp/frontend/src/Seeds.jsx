@@ -1,13 +1,15 @@
 import { useRef, useState } from 'react'
-import { keepAsText, swapSeed, uploadSeed } from './api.js'
+import { deleteSeed, keepAsText, restoreSeed, swapSeed, uploadSeed } from './api.js'
+import ConfirmDelete from './ConfirmDelete.jsx'
 
 const REBUILD = 'Its columns have changed, so choose “Rebuild from scratch” for the next build.'
 const NEXT = 'Run a build to load it.'
 
-export default function Seeds({ seeds, disabled, onSaved }) {
+export default function Seeds({ seeds, deleted, disabled, onSaved }) {
   const input = useRef(null)
   const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
+  const [asking, setAsking] = useState(null)
   const [message, setMessage] = useState(null) // { kind, text, file?, sheet?, sheets?, codes? }
   const blocked = disabled || busy
 
@@ -55,6 +57,27 @@ export default function Seeds({ seeds, disabled, onSaved }) {
     }
   }
 
+  async function change(action) {
+    setAsking(null)
+    setBusy(true)
+    setMessage(null)
+    try {
+      setMessage({ kind: 'good', text: await action() })
+      onSaved()
+    } catch (e) {
+      setMessage({ kind: 'bad', text: e.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = (name, dropTable) => change(async () => {
+    const gone = await deleteSeed(name, dropTable)
+    return `Deleted ${gone.name}.csv${gone.table_removed ? ' and its table' : ''}. You can bring it back from “Deleted seeds”.`
+  })
+
+  const restore = (name) => change(async () => `Brought back ${(await restoreSeed(name)).name}.csv. ${NEXT}`)
+
   async function keep(seed) {
     setBusy(true)
     try {
@@ -77,16 +100,35 @@ export default function Seeds({ seeds, disabled, onSaved }) {
       {seeds.length === 0 && <p className="muted">No seeds yet. Upload a CSV or Excel file to add one.</p>}
       <ul className="seeds">
         {seeds.map((s) => (
-          <li className="row" key={s.name}>
+          <li key={s.name}>
+            <div className="row" role="group" aria-label={`${s.name}.csv`}>
             {s.name}.csv <span>{size(s.bytes)}</span>
             {s.other_version && (
               <button disabled={blocked} onClick={() => swap(s.name)} aria-label={`${VERSION[s.other_version]} ${s.name}.csv`}>
                 {VERSION[s.other_version]}
               </button>
             )}
+            <button disabled={blocked} onClick={() => setAsking(s.name)}>Delete</button>
+            </div>
+            {asking === s.name && (
+              <ConfirmDelete what="seed" name={`${s.name}.csv`} usedBy={s.used_by} disabled={blocked}
+                onDelete={(dropTable) => remove(s.name, dropTable)} onClose={() => setAsking(null)} />
+            )}
           </li>
         ))}
       </ul>
+      {deleted.length > 0 && (
+        <details className="deleted">
+          <summary>Deleted seeds</summary>
+          <ul className="seeds">
+            {deleted.map((name) => (
+              <li className="row" key={name}>
+                {name}.csv <button disabled={blocked} onClick={() => restore(name)} aria-label={`Bring back ${name}.csv`}>Bring back</button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <div
         className={`drop${dragging ? ' over' : ''}`}
         onDragOver={(e) => { e.preventDefault(); setDragging(true) }}

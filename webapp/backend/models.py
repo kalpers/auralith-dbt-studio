@@ -60,10 +60,17 @@ class Model(BaseModel):
 
 
 def sources(project: Project) -> list[dict]:
-    nodes = (project.read_artifact("manifest.json").get("nodes") or {}).values()
+    manifest = project.read_artifact("manifest.json")
+    nodes = (n for n in (manifest.get("nodes") or {}).values() if not _deleted(project, manifest, n))
     found = [{"id": n["unique_id"], "name": n["name"], "type": n["resource_type"]}
              for n in nodes if n.get("resource_type") in {"seed", "model", "snapshot"} and n.get("relation_name")]
     return sorted(found, key=lambda s: s["name"].lower())
+
+
+def _deleted(project: Project, manifest: dict, node: dict) -> bool:
+    """Its file has gone since the last build. Files of installed packages live elsewhere, so they are skipped."""
+    ours = node.get("package_name") == (manifest.get("metadata") or {}).get("project_name")
+    return ours and not (project.root / (node.get("original_file_path") or "?")).is_file()
 
 
 def columns(project: Project, source: str) -> list[dict]:
@@ -123,9 +130,9 @@ def current_id(project: Project, unique_id: str) -> str:
 
 
 def _node(project: Project, unique_id: str) -> dict:
-    nodes = project.read_artifact("manifest.json").get("nodes") or {}
-    node = nodes.get(current_id(project, unique_id)) or {}
-    if not node.get("relation_name") or not re.fullmatch(r"[\w.\- ]+", node.get("name", "")):
+    manifest = project.read_artifact("manifest.json")
+    node = (manifest.get("nodes") or {}).get(current_id(project, unique_id)) or {}
+    if not node.get("relation_name") or not re.fullmatch(r"[\w.\- ]+", node.get("name", "")) or _deleted(project, manifest, node):
         raise ProjectError("That table isn't available. Run a build, then choose it again.")
     return node
 
