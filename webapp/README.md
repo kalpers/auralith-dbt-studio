@@ -2,17 +2,15 @@
 
 A local page for this dbt project: upload a CSV or Excel file as a seed, run `dbt build`, and read the results.
 
-Run these from the project folder.
+Double-click `Start dbt Studio.cmd` in the project folder. The first time, it sets everything up after asking,
+then opens the page in your browser. Closing its window stops the app.
 
-First time, and after changing the frontend:
+You need 64-bit Python 3.11 or newer, and Node.js 22.12 or newer to prepare the page. If either is missing, the
+start file says where to get it. In a folder with no dbt project, it creates an empty one.
 
-    .venv\Scripts\python -m pip install -r webapp\requirements.txt
-    npm --prefix webapp/frontend install
-    npm --prefix webapp/frontend run build
+From a terminal, in the project folder:
 
-To start it, double-click `Start dbt Studio.cmd` in the project folder. It opens the page in your
-browser. Closing its window stops the app. From a terminal, this does the same:
-
+    python webapp\setup.py
     .venv\Scripts\python webapp\run.py --open
 
 Add a port number to use one other than 8000. While working on the frontend, leave that

@@ -1,3 +1,4 @@
+dbt-oss>=2.0.15,<3
 fastapi
 uvicorn
 python-multipart

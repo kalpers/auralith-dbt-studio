@@ -44,7 +44,7 @@ def main():
     args = parser.parse_args()
 
     if not (HERE / "frontend" / "dist").is_dir():
-        sys.exit("The page hasn't been built yet. Follow the first-time steps in webapp\\README.md.")
+        sys.exit("The page hasn't been built yet. Double-click \"Start dbt Studio.cmd\" to set it up.")
     if listening(args.port):
         if not is_studio(args.port):
             sys.exit(f"Another program is using port {args.port}. Close it and try again.")

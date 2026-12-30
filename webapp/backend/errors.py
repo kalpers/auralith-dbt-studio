@@ -127,6 +127,9 @@ RULES = [
         f"dbt can't use the project name “{m[1]}”", "dbt's project name can't contain spaces.",
         f"In dbt_project.yml, change the first setting to name: {table_name(m[1]).lower() or 'my_project'}. "
         "To change the heading on this page, edit dbt_studio/title.txt instead.")),
+    (r"Nothing to do\. Try checking your model configs", lambda m, raw: problem(
+        "There is nothing to build yet", "The project has no seeds or models.",
+        "Upload a CSV or Excel file above, then build again.")),
     (r"YAML error: (.+)", lambda m, raw: problem(
         "A settings file has a formatting mistake", "dbt couldn't read one of the project's .yml files.",
         "This isn't caused by your CSV. Undo the last change to that file, or ask whoever wrote it.",
