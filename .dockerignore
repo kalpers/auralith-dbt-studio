@@ -1,0 +1,7 @@
+# Only these files can go in the image. Anything new is left out until it's added here.
+*
+!dbt_project.yml
+!deploy/profiles.yml
+!deploy/requirements.txt
+!models
+!seeds
