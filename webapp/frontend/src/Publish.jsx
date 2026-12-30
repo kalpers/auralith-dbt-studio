@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react'
-import { api, publishChanges } from './api.js'
+import { api, getLatest, publishChanges } from './api.js'
 
 const NOTES = {
   waiting: 'published, waiting to be merged',
   conflict: 'also changed on GitHub by someone else, so it needs combining by hand',
 }
 
-export default function Publish({ changes, running, lastBuild }) {
+export default function Publish({ changes, onUpdated, running, lastBuild }) {
   const [found, setFound] = useState(null) // null while the form is closed
   const [ticked, setTicked] = useState([])
   const [title, setTitle] = useState('')
   const [agreed, setAgreed] = useState(false)
   const [who, setWho] = useState({ name: '', email: '' })
   const [done, setDone] = useState(null)
+  const [updated, setUpdated] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
 
@@ -22,6 +23,7 @@ export default function Publish({ changes, running, lastBuild }) {
   async function attempt(label, work) {
     setBusy(label)
     setError('')
+    setUpdated(null)
     try {
       await work()
     } catch (e) {
@@ -45,6 +47,13 @@ export default function Publish({ changes, running, lastBuild }) {
     setTitle('')
   })
 
+  const update = () => attempt('Getting the latest version…', async () => {
+    const result = await getLatest()
+    setUpdated(describe(result))
+    setFound(null)
+    if (result.updated) onUpdated()
+  })
+
   const seeds = found?.items.filter((i) => i.kind === 'seed' && i.action !== 'deleted' && ticked.includes(i.id)) ?? []
   const unnamed = found?.needs_name && !(who.name.trim() && who.email.trim())
   const ready = ticked.length > 0 && title.trim().length >= 3 && (seeds.length === 0 || agreed) && !unnamed
@@ -53,10 +62,16 @@ export default function Publish({ changes, running, lastBuild }) {
     <section>
       <h2>Publish</h2>
       <p className="muted">Send your work to GitHub, where it’s tested and can be reviewed before it goes live.</p>
-      {!found && <button disabled={running || busy} onClick={review}>{busy || 'Review and publish'}</button>}
+      {!found && (
+        <div className="row">
+          <button disabled={running || Boolean(busy)} onClick={review}>Review and publish</button>
+          <button disabled={running || Boolean(busy)} onClick={update}>Get latest</button>
+          {busy && <span className="muted">{busy}</span>}
+        </div>
+      )}
 
       {found && found.outdated > 0 && (
-        <p className="muted">GitHub has newer versions of {found.outdated} {found.outdated === 1 ? 'item' : 'items'} you haven’t changed. Publishing won’t affect them.</p>
+        <p className="muted">GitHub has newer versions of {found.outdated} {found.outdated === 1 ? 'item' : 'items'} you haven’t changed. Publishing won’t affect them. Use “Get latest” to bring them here.</p>
       )}
       {found && found.items.length === 0 && (
         <>
@@ -108,6 +123,7 @@ export default function Publish({ changes, running, lastBuild }) {
       )}
 
       {error && <p className="notice bad" role="alert">{error}</p>}
+      {updated && <p className="notice good" role="status">{updated}</p>}
       {done && (
         <div className="notice good" role="status">
           Sent to GitHub. {done.url ? 'One step left: open the page below and click “Create pull request”.' : `Your work is on the branch ${done.branch}.`}
@@ -116,4 +132,13 @@ export default function Publish({ changes, running, lastBuild }) {
       )}
     </section>
   )
+}
+
+function describe({ updated, kept, restart }) {
+  const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`
+  return [
+    updated ? `Updated ${files(updated)} from GitHub.` : 'You have the latest version.',
+    kept > 0 && `Kept your newer changes in ${files(kept)}.`,
+    restart ? 'dbt Studio itself was updated, so close its window and start it again.' : updated > 0 && 'Run a build to update your tables.',
+  ].filter(Boolean).join(' ')
 }

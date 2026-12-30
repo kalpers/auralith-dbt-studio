@@ -20,7 +20,6 @@ from urllib.parse import quote, urlencode
 from . import library
 from .excel import table_name
 from .project import SHARED, Project, ProjectError
-from .runner import Busy
 from .seeds import write_file
 
 NETWORK_SECONDS = 300  # long enough to sign in when Git asks
@@ -28,11 +27,21 @@ FOLDERS = {"seed-paths": "seeds", "model-paths": "models", "snapshot-paths": "sn
            "macro-paths": "macros", "analysis-paths": "analyses"}
 # profiles.yml is left out on purpose, because it can hold passwords.
 FILES = ["dbt_project.yml", "packages.yml", "dependencies.yml"]
-_one_at_a_time = threading.Lock()
+_lock = threading.Lock()
 
 
 class NeedsName(ProjectError):
     """Git doesn't know who is making the change."""
+
+
+@contextmanager
+def one_at_a_time():
+    if not _lock.acquire(blocking=False):
+        raise ProjectError("GitHub is already being updated from here. Wait for that to finish.")
+    try:
+        yield
+    finally:
+        _lock.release()
 
 
 # --- what the page asks for ---
@@ -40,7 +49,7 @@ class NeedsName(ProjectError):
 def status(project: Project) -> dict:
     """What differs from GitHub's main branch, grouped the way the page shows seeds and models."""
     git = Git(project)
-    remote = _remote(git)
+    remote = find_remote(git)
     with git.index(remote["commit"]):
         items = _items(project, _compare(project, git, remote["commit"]))
     return {
@@ -56,12 +65,10 @@ def publish(project: Project, title: str, chosen: list[str], version: str, name:
     title = " ".join(title.split())
     if not 3 <= len(title) <= 100:
         raise ProjectError("Describe the change in 3 to 100 characters.")
-    if not _one_at_a_time.acquire(blocking=False):
-        raise Busy
-    try:
+    with one_at_a_time():
         git = Git(project)
         _remember_name(git, name, email)
-        remote = _remote(git)
+        remote = find_remote(git)
         with git.index(remote["commit"]):
             items = _items(project, _compare(project, git, remote["commit"]))
             if _version(items) != version:
@@ -79,9 +86,7 @@ def publish(project: Project, title: str, chosen: list[str], version: str, name:
         words = table_name(title).lower().replace("_", "-")[:40].strip("-") or "change"
         branch = f"studio/{date.today():%Y-%m-%d}-{words}-{secrets.token_hex(2)}"
         git.run("push", "--quiet", "origin", f"{commit}:refs/heads/{branch}", seconds=NETWORK_SECONDS)
-        _save_published(project, {**_published(project), **{path: f["mine"] for path, f in files.items()}})
-    finally:
-        _one_at_a_time.release()
+        remember_sent(project, {**sent_before(project), **{path: f["mine"] for path, f in files.items()}})
     url = None
     if remote["url"]:
         lines = [f"- {i['name']} ({i['kind']}, {i['action']})" for i in picked[:40]]  # a very long address would be refused
@@ -107,7 +112,7 @@ def _compare(project: Project, git: "Git", commit: str) -> dict[str, dict]:
         git.run("-c", "core.safecrlf=false", "add", "-A", "--", *known)
     mine = git.staged()
     base = _base(git, commit)
-    published = _published(project)
+    published = sent_before(project)
     found = {}
     for path in sorted(filter(ours, mine.keys() | theirs.keys())):
         here, there, before = (side.get(path, (None, None)) for side in (mine, theirs, base))
@@ -189,7 +194,7 @@ def _version(items: list[dict]) -> str:
 
 # --- what was sent before ---
 
-def _published(project: Project) -> dict:
+def sent_before(project: Project) -> dict:
     try:
         found = json.loads((project.private / "published.json").read_text("utf-8"))
         return found if isinstance(found, dict) else {}
@@ -197,13 +202,13 @@ def _published(project: Project) -> dict:
         return {}
 
 
-def _save_published(project: Project, record: dict):
+def remember_sent(project: Project, record: dict):
     write_file(project.private / "published.json", json.dumps(record).encode("utf-8"))
 
 
 # --- Git ---
 
-def _remote(git: "Git") -> dict:
+def find_remote(git: "Git") -> dict:
     """GitHub's main branch as it is now. No local branch or bookmark is moved."""
     address = git.run("remote", "get-url", "origin", problem="This project isn't connected to a GitHub repository yet.").strip()
     listed = git.run("ls-remote", "--symref", "origin", "HEAD", seconds=NETWORK_SECONDS)

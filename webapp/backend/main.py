@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import library, models, publish, seed_bin
+from . import latest, library, models, publish, seed_bin
 from .columns import keep_as_text
 from .download import TYPES, chunks, table_file
 from .excel import ChooseSheet
@@ -210,6 +210,11 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
         if (runner.current or {}).get("state") == "running":
             raise Busy
         return publish.publish(project, body.title, body.items, body.version, body.name, body.email)
+
+    @app.post("/api/latest")
+    def get_latest():
+        with runner.exclusive():
+            return latest.get_latest(project)
 
     dist = WEBAPP / "frontend" / "dist"
     if dist.is_dir():

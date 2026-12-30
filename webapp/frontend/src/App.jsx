@@ -95,7 +95,7 @@ export default function App() {
 
       {!running && <Lineage changes={changes} results={run?.results ?? []} />}
 
-      <Publish changes={changes} running={running} lastBuild={run?.state === 'done' ? run : null} />
+      <Publish changes={changes} onUpdated={() => setChanges((n) => n + 1)} running={running} lastBuild={run?.state === 'done' ? run : null} />
     </main>
   )
 }

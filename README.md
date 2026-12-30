@@ -42,7 +42,7 @@ The page opens in your browser. Keep the black window open while you work, and c
 4. **Build again**, then read the results. If a check fails, **Show these rows** lists the rows to fix.
 5. **Click View rows**, then **Download for Excel** or **Download CSV**.
 6. **Share your work** with **Review and publish**. Tick the changes, describe them and click **Publish**, then open the
-   pull request on GitHub. This needs [Git](https://git-scm.com) and a project you got with `git clone`, not a ZIP.
+   pull request on GitHub. After it's merged, click **Get latest**, which also brings down other people's work. This needs [Git](https://git-scm.com) and a project you got with `git clone`, not a ZIP.
 
 ## Try it with the sample shop
 

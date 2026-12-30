@@ -50,6 +50,8 @@ Tests (real dbt runs, in temporary folders):
 - "Publish" pushes a new `studio/...` branch to `origin`, built on top of GitHub's main branch in a separate Git index.
   It never pushes to main or changes your files, branch or staged changes. Only dbt's folders, `dbt_studio/` and
   `dbt_project.yml` are included. What was sent is remembered in `.studio/published.json`.
+- "Get latest" moves this folder forward to GitHub's main branch. It keeps files changed here since they were published,
+  and does nothing at all if the same file changed in both places, or if there are staged changes or unpushed commits.
 - There is no login. The server only listens on this computer and refuses other websites.
 - The page's title is in `dbt_studio/title.txt`. Without it, the page shows dbt's project name.
 - `DBT_STUDIO_PROJECT` points it at a different dbt project folder.
