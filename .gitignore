@@ -3,9 +3,11 @@
 target/
 logs/
 *.duckdb
+*.duckdb.wal
 node_modules/
 webapp/frontend/dist/
 __pycache__/
 .pytest_cache/
 .studio/
+dbt_packages/
 dbt_internal_packages/
