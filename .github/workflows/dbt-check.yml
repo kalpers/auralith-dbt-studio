@@ -5,13 +5,14 @@ name: dbt check
 on:
   pull_request:
   workflow_dispatch:
-  workflow_call: # dbt-production.yml runs these checks first
+  workflow_call: # dbt-production.yml and release.yml run these checks first
 
 permissions:
   contents: read
 
 concurrency:
-  group: dbt-check-${{ github.ref }}
+  # With the name of the workflow that asked, so a release and a merge can't stop each other's checks.
+  group: dbt-check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
