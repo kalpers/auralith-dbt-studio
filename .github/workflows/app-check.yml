@@ -32,12 +32,14 @@ jobs:
         with:
           python-version: "3.12.10" # the same as .venv
       - name: Install dbt Studio
-        run: pip install -r webapp/requirements-dev.txt -c ci/requirements.txt
+        run: | # in .venv, because dbt Studio expects dbt.exe to be beside python.exe
+          python -m venv .venv
+          .venv/Scripts/python -m pip install -r webapp/requirements-dev.txt -c ci/requirements.txt
       - name: Run half of the tests
         run: |
           files=$(ls webapp/backend/tests/test_*.py | grep -v test_postgres | awk 'NR % 2 == ${{ matrix.half }}')
           echo "$files"
-          python -m pytest -q $files
+          .venv/Scripts/python -m pytest -q $files
 
   # GitHub only offers temporary databases on Linux.
   postgres-tests:
