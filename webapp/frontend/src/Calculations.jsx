@@ -18,18 +18,19 @@ function fresh(kind, id, columns) {
 }
 const startRule = (c) => ({ table: c.table, column: c.source, op: firstTest(c.kind), value: '', result: '' })
 
-// `columns` holds the calculated ones too, in the same order as `calcs`.
-export default function Calculations({ calcs, columns, label, nextId, onChange, onRemove }) {
+// `columns` holds the calculated ones too, in the same order as `calcs`, with `own` as their table.
+export default function Calculations({ title = 'Calculated columns', own = 'calc', kinds = Object.keys(KINDS), calcs, columns, label, nextId, onChange, onRemove, children }) {
   const change = (index, values) => onChange(calcs.map((c, i) => (i === index ? { ...c, ...values } : c)))
   const add = (kind) => onChange([...calcs, fresh(kind, nextId(), columns)])
 
   return (
     <div className="field">
-      Calculated columns
+      {title}
+      {children}
       {calcs.map((calc, i) => {
         // Only the ones above, so that none can depend on itself.
         const above = new Set(calcs.slice(0, i).map((c) => c.id))
-        const usable = columns.filter((c) => c.table !== 'calc' || above.has(c.source))
+        const usable = columns.filter((c) => c.table !== own || above.has(c.source))
         const set = (values) => change(i, values)
         return (
           <fieldset className="calc" key={calc.id}>
@@ -37,7 +38,7 @@ export default function Calculations({ calcs, columns, label, nextId, onChange, 
             <div className="row choices">
               <label>Name <input type="text" size="16" value={calc.name} onChange={(e) => set({ name: e.target.value })} /></label>
               <span>=</span>
-              {calc.kind === 'maths' && <Maths calc={calc} columns={usable.filter((c) => c.kind === 'number')} label={label} onChange={set} />}
+              {calc.kind === 'maths' && <Maths calc={calc} columns={usable.filter((c) => c.kind === 'number')} label={label} prompt={own === 'total' ? 'Choose a total' : undefined} onChange={set} />}
               {calc.kind === 'text' && <Joined calc={calc} columns={usable.filter((c) => c.kind !== 'other')} label={label} onChange={set} />}
               <button className="end" aria-label={`Remove the calculation ${calc.name || i + 1}`} onClick={() => onRemove(calc)}>Remove</button>
             </div>
@@ -46,14 +47,14 @@ export default function Calculations({ calcs, columns, label, nextId, onChange, 
         )
       })}
       <div className="row choices">
-        {Object.entries(KINDS).map(([kind, text]) => <button key={kind} onClick={() => add(kind)}>Add {text.toLowerCase()}</button>)}
+        {kinds.map((kind) => <button key={kind} onClick={() => add(kind)}>Add {KINDS[kind].toLowerCase()}{own === 'total' && ' on totals'}</button>)}
       </div>
-      {calcs.length > 0 && <p className="muted">Each one can use those above it. Untick a step in the list below to leave it out of the result.</p>}
+      {calcs.length > 0 && <p className="muted">Each one can use those above it. Untick a step in the list of columns to leave it out of the result.</p>}
     </div>
   )
 }
 
-function Pick({ part, columns, label, name, numbers, onChange }) {
+function Pick({ part, columns, label, name, numbers, prompt = 'Choose a column', onChange }) {
   const at = columns.findIndex((c) => c.table === part.table && c.source === part.column)
   return (
     <>
@@ -61,7 +62,7 @@ function Pick({ part, columns, label, name, numbers, onChange }) {
         aria-label={name} value={part.table === 'number' ? 'number' : at < 0 ? '' : at}
         onChange={(e) => onChange(e.target.value === 'number' ? NUMBER : refer(columns[e.target.value]))}
       >
-        <option value="" disabled>Choose a column</option>
+        <option value="" disabled>{prompt}</option>
         {numbers && <option value="number">A number</option>}
         {columns.map((c, n) => <option key={n} value={n}>{label(c)}</option>)}
       </select>
@@ -72,10 +73,10 @@ function Pick({ part, columns, label, name, numbers, onChange }) {
   )
 }
 
-function Maths({ calc, columns, label, onChange }) {
+function Maths({ calc, columns, label, prompt, onChange }) {
   const part = (i) => (
     <Pick
-      part={calc.parts[i]} columns={columns} label={label} name={i ? 'Second part' : 'First part'} numbers
+      part={calc.parts[i]} columns={columns} label={label} name={i ? 'Second part' : 'First part'} numbers prompt={prompt}
       onChange={(p) => onChange({ parts: calc.parts.map((old, n) => (n === i ? p : old)) })}
     />
   )

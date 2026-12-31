@@ -187,7 +187,7 @@ GOOD = maths("a", column("qty"), "multiply", column("price"))
     ([maths("a", column("b", "calc"), "add", number("1")), {**GOOD, "id": "b", "name": "b"}], "Choose every column"),
     ([maths("a", column("gone"), "add", number("1"))], "Choose every column"),
     ([maths("a", column("product"), "add", number("1"))], "doesn't hold numbers"),
-    ([maths("a", number("1"), "add", number("1"))], "has to be a column"),
+    ([maths("a", number("1"), "add", number("1"))], "can't be a typed number"),
     ([maths("a", column("qty"), "add", number("1,000"))], "Leave out commas"),
     ([maths("a", column("qty"), "add", number("1; drop table x"))], "isn't a number"),
     ([maths("a", column("qty"), "add", number(""))], "Fill in the number"),

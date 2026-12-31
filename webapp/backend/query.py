@@ -104,6 +104,10 @@ def condition(rule, column: str, duckdb_type: str, title: str | None = None, bla
     return f"{text} {compare} {literal(value.lower())}"
 
 
+def _key(column) -> str:
+    return f"{column.table} {column.source}"
+
+
 class Query:
     def __init__(self, model, nodes: dict[str, dict], available: dict[str, dict[str, str]]):
         self.model, self.nodes = model, nodes
@@ -112,6 +116,16 @@ class Query:
         self.available = {**available, "calc": {}}
         for calc in model.calculations:
             self.available["calc"][calc.id] = self._type(calc)
+        # Calculations on totals read the finished totals, so their parts point at those.
+        self.totalled = {_key(c): c for c in reversed(model.columns) if model.summary and c.total}
+        self.available["shown"] = {key: self.type_shown(c) for key, c in self.totalled.items()}
+        if model.summary and model.count_name is not None:
+            self.available["shown"]["count"] = "BIGINT"
+        self.available["total"] = {}
+        self.totals = [calc.model_copy(update={"parts": [self._of_total(p) for p in calc.parts]}) for calc in model.totals]
+        for calc in self.totals:
+            self.calculations.setdefault(calc.id, calc)
+            self.available["total"][calc.id] = self._type(calc)
         names = {table: node.get("table", node["name"]) for table, node in nodes.items()}
         if len({name.lower() for name in names.values()}) < len(names):  # such as sales.orders and a model called orders
             names["join"] += "_2"
@@ -129,7 +143,7 @@ class Query:
         shown = [self._shown(c) for c in self.model.columns]
         if self.model.summary and self.model.count_name is not None:
             shown.append(f"count(*) as {quote(self.model.count_name)}")
-        grouped = [str(i) for i, c in enumerate(self.model.columns, start=1) if self.model.summary and not c.total]
+        grouped = [str(i) for i, c in enumerate(self.model.columns, start=1) if self.model.summary and not c.total and c.table != "total"]
         return (
             "select\n    " + ",\n    ".join(shown) + self._from(tables) + self._where()
             + (f"\ngroup by {', '.join(grouped)}" if grouped else "")
@@ -139,11 +153,31 @@ class Query:
         return f"{self.names[table]}.{quote(name)}" if self.model.join else quote(name)
 
     def _column(self, table: str, name: str) -> str:
-        if table == "calc":
+        if table == "shown":
+            return "count(*)" if name == "count" else self._value(self.totalled[name])
+        if table in {"calc", "total"}:
             text = self._calculated(name)
             return f"({text})" if self.calculations[name].kind == "maths" else text
         # Some columns of a database table need converting to be the same on DuckDB and Postgres.
         return self.nodes[table].get("expressions", {}).get(name, "{}").replace("{}", self._plain(table, name))
+
+    @staticmethod
+    def _of_total(part):
+        if part.table in {"number", "total"}:
+            return part
+        return part.model_copy(update={"table": "shown", "column": "count" if part.table == "count" else f"{part.table} {part.column}"})
+
+    def type_shown(self, column) -> str:
+        """DuckDB's type for a column of the result, before rounding."""
+        kind = self.available.get(column.table, {}).get(column.source, "")
+        if not self.model.summary or not column.total or column.total in {"min", "max"}:
+            return kind
+        if column.total == "distinct":
+            return "BIGINT"
+        decimals = re.fullmatch(r"DECIMAL\(\d+,\s*(\d+)\)", kind)
+        if column.total == "sum" and decimals:
+            return f"DECIMAL(38,{decimals[1]})"
+        return "HUGEINT" if column.total == "sum" and "INT" in kind else "DOUBLE"
 
     def _type(self, calc) -> str:
         """DuckDB's type for the result, as far as it matters here."""
@@ -246,10 +280,23 @@ class Query:
         return any(self._uses_join(used) for used in (calc.rules if calc.kind == "label" else calc.parts))
 
     def _shown(self, column) -> str:
-        if column.table == "calc":
-            plain, text = None, self._calculated(column.source)
+        plain = None if column.table in {"calc", "total"} else self._plain(column.table, column.source)
+        text = self._rounded(self._value(column), column)
+        return text if text == plain and column.source == column.name else f"{text} as {quote(column.name)}"
+
+    def _rounded(self, text: str, column) -> str:
+        kind = self.type_shown(column)
+        exact = re.fullmatch(r"DECIMAL\(\d+,\s*(\d+)\)", kind)
+        if column.decimals is None or "INT" in kind or (exact and int(exact[1]) <= column.decimals):
+            return text
+        # Postgres can't round a floating-point number, and DuckDB makes 2.675 into 2.67.
+        return f"round({text if exact else f'cast({text} as decimal(38, 10))'}, {column.decimals})"
+
+    def _value(self, column) -> str:
+        if column.table in {"calc", "total"}:
+            text = self._calculated(column.source)
         else:
-            plain, text = self._plain(column.table, column.source), self._column(column.table, column.source)
+            text = self._column(column.table, column.source)
         if column.trim:
             text = f"nullif(trim({text}), '')"  # only spaces means blank
         if column.case:
@@ -258,7 +305,7 @@ class Query:
             text = TOTALS[column.total].format(text)
         elif self.model.summary and column.period:
             text = f"cast({text} as date)" if column.period == "day" else f"cast(date_trunc('{column.period}', {text}) as date)"
-        return text if text == plain and column.source == column.name else f"{text} as {quote(column.name)}"
+        return text
 
     def _from(self, tables: dict[str, str], keep: str | None = None) -> str:
         join = self.model.join

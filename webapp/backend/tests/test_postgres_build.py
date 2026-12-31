@@ -98,11 +98,16 @@ def test_calculations_give_the_same_answers(app, server, writer):  # noqa: F811
         text("words", column("customer"), column("state"), column("amount"), column("day"), column("paid"), column("half", "calc"), separator=" - "),
     ]
     saved = app.http.post("/api/models", json={"source": "source.shop.orders", "name": "worked_out", "calculations": calculations, "columns": [
-        {"source": "id", "name": "id"}, *({"table": "calc", "source": c["id"], "name": c["id"]} for c in calculations)]})
+        {"source": "id", "name": "id"}, {"source": "rate", "name": "whole", "decimals": 0}, {"source": "amount", "name": "tenths", "decimals": 1},
+        *({"table": "calc", "source": c["id"], "name": c["id"]} for c in calculations),
+        *({"table": "calc", "source": c, "name": f"{c}_2", "decimals": 2} for c in ("half", "over", "owed", "exact", "long"))]})
     assert saved.status_code == 201, saved.text
     summary = app.http.post("/api/models", json={"source": "source.shop.orders", "name": "by_size", "calculations": calculations, "summary": True,
         "filters": [{"table": "calc", "column": "huge", "op": "at_least", "value": "4000000000"}], "count_name": "n", "columns": [
-            {"table": "calc", "source": "size", "name": "size"}, {"table": "calc", "source": "exact", "name": "total", "total": "sum"}]})
+            {"table": "calc", "source": "size", "name": "size"}, {"table": "calc", "source": "exact", "name": "total", "total": "sum"},
+            {"source": "rate", "name": "rate", "total": "average", "decimals": 1}, {"source": "id", "name": "ids", "total": "sum"},
+            {"table": "total", "source": "t1", "name": "each", "decimals": 2}, {"table": "total", "source": "t2", "name": "share"}],
+        "totals": [maths("t1", column("exact", "calc"), "divide", column("id")), maths("t2", column("rate"), "divide", {"table": "count", "column": "rows"})]})
     assert summary.status_code == 201, summary.text
     assert app.build()["ok"]
     done = build(app)

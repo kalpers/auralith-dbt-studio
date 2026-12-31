@@ -52,6 +52,9 @@ Tests of building in Postgres also need dbt Core, which the page can install.
 - Calculated columns are maths on two parts, if/then labels or joined text. Each can use those above it. A blank or a
   division by zero gives a blank, and division keeps its decimals, so DuckDB and Postgres agree. DuckDB stops when a
   product of decimals gets too long, so the SQL widens them, or uses a floating-point number past 12 decimals.
+- Rounding is the last step, so totals and other calculations use the exact values. Postgres can't round floating-point
+  numbers and DuckDB rounds some of them down, so those become exact decimals first.
+- "Calculate from the totals" does maths on a summary's totals and row count, such as profit ÷ revenue for a margin.
 - Filters keep the rows that pass all of them, before any totals. Text is compared without capitals or outer
   spaces, and "is not" keeps blank rows.
 - A model can also be a summary: grouped columns, totals and a row count. Previews show numbers to 15 digits, as
