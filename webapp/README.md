@@ -42,6 +42,11 @@ Tests of building in Postgres also need dbt Core, which the page can install.
 - "New model" writes `models/<name>.sql`, plus `models/_<name>.yml` when checks are chosen. It never changes
   a file it didn't write. The choices behind each one are kept in `dbt_studio/`, which belongs in Git. A model
   edited by hand can no longer be changed from the page.
+- "Descriptions" writes what tables and columns hold, and tags, for dbt's docs site. For a model made here they're kept
+  with its choices, so Undo covers them and an edit keeps them. For a seed they're in `seeds/_<seed>_columns.yml`, for a
+  database table in its own file, and for a model written by hand in a new `_<name>.yml` beside it. Text that someone
+  wrote in another file is shown, but not changed. dbt treats descriptions as templates, so `{{` is written as
+  `{{ "{{" }}`. Snapshots and sources written by hand aren't listed.
 - A model can combine two tables, matched on one column from each. The preview counts rows that are dropped, left
   blank or repeated.
 - Filters keep the rows that pass all of them, before any totals. Text is compared without capitals or outer

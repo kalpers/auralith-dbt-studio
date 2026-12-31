@@ -9,14 +9,13 @@ import re
 from pathlib import Path
 
 import duckdb
-import yaml
 
+from . import yaml_files
 from .errors import REBUILD, problem
 from .project import Project, ProjectError
 
 KEEP_TEXT = "keep_text"  # the UI offers "Keep as text" for this action
 TEXT = {"varchar", "text", "string"}
-HEADER = "# Written by dbt Studio: columns to load as text, so codes keep their leading zeros.\n"
 
 
 def find_seed(project: Project, name: str) -> Path | None:
@@ -40,36 +39,19 @@ def quoted(columns: list[str]) -> str:
     return ", ".join(f"“{c}”" for c in columns)
 
 
-def _settings_file(seed: Path) -> Path:
+def settings_file(seed: Path) -> Path:
     return seed.with_name(f"_{seed.stem}_columns.yml")
 
 
 def app_settings(seed: Path) -> Path | None:
     """The app's own settings file for this seed, unless someone has added other seeds to it."""
-    path = _settings_file(seed)
-    try:
-        text = path.read_text("utf-8")
-        content = yaml.safe_load(text)
-        names = [str(entry["name"]).lower() for entry in content["seeds"]]
-    except (OSError, ValueError, yaml.YAMLError, KeyError, TypeError):
-        return None
-    return path if text.startswith(HEADER) and names == [seed.stem.lower()] and set(content) == {"seeds"} else None
+    path = settings_file(seed)
+    return path if yaml_files.ours(path, "seeds", seed.stem) else None
 
 
-def _entries(project: Project, name: str):
+def _entries(project: Project, name: str) -> list[tuple[Path, dict]]:
     """(file, entry) for each place the project's YAML describes this seed."""
-    config = project.config
-    for folder in (config.get("seed-paths") or ["seeds"]) + (config.get("model-paths") or ["models"]):
-        for pattern in ("*.yml", "*.yaml"):
-            for path in (project.root / folder).rglob(pattern):
-                try:
-                    content = yaml.safe_load(path.read_text("utf-8"))
-                except (OSError, ValueError, yaml.YAMLError):
-                    continue  # dbt reports files it can't read
-                seeds = content.get("seeds") if isinstance(content, dict) else None
-                for entry in seeds if isinstance(seeds, list) else []:
-                    if isinstance(entry, dict) and str(entry.get("name", "")).lower() == name.lower():
-                        yield path, entry
+    return yaml_files.entries(project).get(("seeds", name.lower()), [])
 
 
 def _types(entry: dict) -> dict:
@@ -97,20 +79,23 @@ def keep_as_text(project: Project, name: str, columns: list[str]) -> dict:
     if missing or not columns:
         raise ProjectError(f"{seed.name} has no column called {quoted(missing)}." if missing else "Choose a column.")
 
-    settings = _settings_file(seed)
-    types = {}
-    for path, entry in _entries(project, seed.stem):
-        if path != settings:
-            # dbt allows one description per seed, and rewriting this one would lose its comments.
-            raise ProjectError(
-                f"This seed already has settings in {path.relative_to(project.root).as_posix()}. "
-                f"Ask whoever edits that file to add column_types: varchar for {quoted(columns)}."
-            )
-        types.update(_types(entry))
+    settings = settings_file(seed)
+    described = _entries(project, seed.stem)
+    # dbt allows one description per seed, and rewriting someone else's would lose its comments.
+    theirs = [path for path, _ in described if path != settings]
+    if not theirs and settings.exists() and not yaml_files.rewritable(settings, "seeds", seed.stem):
+        theirs = [settings]
+    if theirs:
+        raise ProjectError(
+            f"This seed already has settings in {theirs[0].relative_to(project.root).as_posix()}. "
+            f"Ask whoever edits that file to add column_types: varchar for {quoted(columns)}."
+        )
+    entry = described[0][1] if described else {"name": seed.stem}
+    types = dict(_types(entry))
     known = {c.lower() for c in types}
     types.update({header[c.lower()]: "varchar" for c in columns if c.lower() not in known})
-    content = {"seeds": [{"name": seed.stem, "config": {"column_types": types}}]}
-    write_file(settings, (HEADER + yaml.safe_dump(content, sort_keys=False, allow_unicode=True)).encode("utf-8"))
+    entry = {**entry, "config": {**(entry.get("config") or {}), "column_types": types}}
+    write_file(settings, yaml_files.written("seeds", entry))
 
     nodes = (project.read_artifact("manifest.json").get("nodes") or {}).values()
     built = any(n.get("resource_type") == "seed" and n.get("name") == seed.stem for n in nodes)

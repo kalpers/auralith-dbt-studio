@@ -53,6 +53,8 @@ export const installCore = () => api('/postgres-build/install', { method: 'POST'
 
 export const startPostgresBuild = (fullRefresh) => post('/postgres-build', { full_refresh: fullRefresh })
 
+export const saveDescription = (table) => post('/descriptions', table, 'PUT')
+
 export const previewModel = (model) => post('/models/preview', model)
 
 export const getLatest = () => api('/latest', { method: 'POST' })

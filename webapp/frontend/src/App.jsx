@@ -3,12 +3,13 @@ import { api, startBuild } from './api.js'
 import Seeds from './Seeds.jsx'
 import DatabaseTables from './DatabaseTables.jsx'
 import Builder from './Builder.jsx'
+import Descriptions from './Descriptions.jsx'
 import Lineage from './Lineage.jsx'
 import PostgresBuild from './PostgresBuild.jsx'
 import Publish from './Publish.jsx'
 import Results, { describe } from './Results.jsx'
 
-const SECTIONS = [['data', 'Data'], ['models', 'Models'], ['results', 'Results'], ['connections', 'Connections'], ['publish', 'Publish']]
+const SECTIONS = [['data', 'Data'], ['models', 'Models'], ['descriptions', 'Descriptions'], ['results', 'Results'], ['connections', 'Connections'], ['publish', 'Publish']]
 
 export default function App() {
   const [project, setProject] = useState(null)
@@ -103,7 +104,11 @@ export default function App() {
         </div>
 
         <div className="view" hidden={section !== 'models'}>
-          <Builder disabled={running} onChanged={changed} onCount={setModels} />
+          <Builder changes={changes} disabled={running} onChanged={changed} onCount={setModels} />
+        </div>
+
+        <div className="view" hidden={section !== 'descriptions'}>
+          <Descriptions chosen={section === 'descriptions' ? tab : undefined} changes={changes} disabled={running} onChanged={changed} />
         </div>
 
         <div className="view" hidden={section !== 'results'}>

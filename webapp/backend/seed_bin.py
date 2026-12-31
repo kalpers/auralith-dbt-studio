@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from . import library
-from .columns import app_settings, find_seed
+from .columns import app_settings, find_seed, settings_file
 from .project import Project, ProjectError
 from .seeds import write_file
 
@@ -54,7 +54,7 @@ def restore(project: Project, name: str) -> dict:
     if name.lower() in library.taken(project):
         raise ProjectError(f"Something else is now called “{record['name']}”, so the deleted seed can't come back.")
     seed = project.root / record["path"]
-    settings = seed.with_name(f"_{seed.stem}_columns.yml")
+    settings = settings_file(seed)
     if record["settings"] and not settings.exists():
         write_file(settings, record["settings"].encode("utf-8"))
     folder = _folder(project)

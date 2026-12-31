@@ -76,7 +76,7 @@ def _read(file: Path) -> dict | None:
         return None
     if source["name"] != schema or file.stem != f"{PREFIX}{schema}.{name}":
         return None
-    return {"schema": schema, "table": name, "columns": columns, "text": text}
+    return {"schema": schema, "table": name, "columns": columns, "text": text, "file": file}
 
 
 def tables(project: Project) -> dict[str, dict]:

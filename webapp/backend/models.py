@@ -18,6 +18,7 @@ from .seeds import NAME, RESERVED
 from .warehouse import opened, sample
 
 JINJA = re.compile(r"\{[{%#]|[}%#]\}")
+JINJA_START = re.compile(r"\{[{%#]")
 
 
 class Column(BaseModel):
@@ -58,6 +59,18 @@ class Model(BaseModel):
     summary: bool = False  # one row for each combination of the grouped columns
     count_name: str | None = None  # in a summary, a column that counts the rows
     editing: bool = False  # the name belongs to a model being changed
+
+
+class About(BaseModel):
+    """What people wrote about a table. Kept apart from the choices, which the form sends without it."""
+    description: str = ""
+    tags: list[str] = []
+    columns: dict[str, str] = {}  # by the column's name in the model
+
+
+def escaped(text: str) -> str:
+    """dbt treats a description as a template, so brackets that would start code have to be marked as text."""
+    return JINJA_START.sub(lambda found: '{{ "' + found[0] + '" }}', text)
 
 
 def sources(project: Project) -> list[dict]:
@@ -110,12 +123,9 @@ def preview(project: Project, model: Model) -> dict:
             raise ProjectError(f"{found['title']}. {found['explanation']}")
 
 
-def files(project: Project, model: Model) -> dict[str, str]:
-    """The text of each file that makes up the model."""
+def sql(project: Project, model: Model) -> str:
     with opened(project) as connection:
-        texts = {"sql": _query(connection, model, _nodes(project, model)).dbt_sql()}
-    tests = _tests(model)
-    return {**texts, "yml": tests} if tests else texts
+        return _query(connection, model, _nodes(project, model)).dbt_sql()
 
 
 def _query(connection, model: Model, nodes: dict[str, dict]) -> Query:
@@ -211,20 +221,37 @@ def _allowed(column: Column) -> list[str]:
     return list(dict.fromkeys(v.strip() for v in column.accepted or [] if v.strip()))
 
 
-def _tests(model: Model) -> str | None:
-    described = []
-    for column in model.columns:
-        tests: list = [t for t in ("not_null", "unique") if getattr(column, t)]
-        if column.accepted is not None:
-            # dbt puts each value between single quotes without escaping it.
-            values = [v.replace("'", "''") for v in _allowed(column)]
-            tests.append({"accepted_values": {"arguments": {"values": values}}})
-        if tests:
-            quoted = {"quote": True} if quote(column.name) != column.name else {}  # dbt's checks need telling
-            described.append({"name": column.name, **quoted, "data_tests": tests})
-    if not described:
+def yml(model: Model, about: About) -> str | None:
+    """The file with the model's checks, descriptions and tags, or None if it has none."""
+    columns = [_entry(column.name, about, _tests(column)) for column in model.columns]
+    if model.summary and model.count_name is not None:
+        columns.append(_entry(model.count_name, about, []))
+    entry = {
+        "description": escaped(about.description),
+        "config": {"tags": about.tags} if about.tags else None,
+        "columns": [c for c in columns if c],
+    }
+    entry = {key: value for key, value in entry.items() if value}
+    if not entry:
         return None
-    return yaml.safe_dump({"models": [{"name": model.name, "columns": described}]}, sort_keys=False, allow_unicode=True)
+    return yaml.safe_dump({"models": [{"name": model.name, **entry}]}, sort_keys=False, allow_unicode=True)
+
+
+def _entry(name: str, about: About, tests: list) -> dict | None:
+    text = escaped(about.columns.get(name, ""))
+    if not text and not tests:
+        return None
+    quoted = {"quote": True} if quote(name) != name else {}  # dbt's checks need telling
+    return {"name": name, **({"description": text} if text else {}), **quoted, **({"data_tests": tests} if tests else {})}
+
+
+def _tests(column: Column) -> list:
+    tests: list = [t for t in ("not_null", "unique") if getattr(column, t)]
+    if column.accepted is not None:
+        # dbt puts each value between single quotes without escaping it.
+        values = [v.replace("'", "''") for v in _allowed(column)]
+        tests.append({"accepted_values": {"arguments": {"values": values}}})
+    return tests
 
 
 def _run_checks(connection, query: str, model: Model) -> list[dict]:
