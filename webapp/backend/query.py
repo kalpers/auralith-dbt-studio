@@ -21,6 +21,12 @@ FILTERS = {
     "other": {"blank", "not_blank"},
 }
 ROW = "studio_row_number"
+MATHS = {"add": "+", "subtract": "-", "multiply": "*"}
+SMALL_WHOLE = re.compile(r"U?(TINY|SMALL)INT|U?INTEGER")
+# DuckDB stops when a product of decimals needs more than 18 digits, unless one of them is wider.
+# With more decimals than the first number, that could happen to ordinary amounts. With more than the second, use a float.
+NARROW_DECIMALS, EXACT_DECIMALS = 5, 12
+LONGEST = 20_000  # calculations that use each other twice double in length every time
 # Postgres reserves these and DuckDB doesn't. Unquoted, "user" would even mean something else there.
 POSTGRES_WORDS = {
     "current_catalog", "current_date", "current_role", "current_schema", "current_time", "current_timestamp",
@@ -57,43 +63,55 @@ def kind_of(duckdb_type: str) -> str:
     return "other"
 
 
-def condition(rule, column: str, duckdb_type: str) -> str:
-    """One filter as SQL. Blank rows only pass "is not", "is none of" and "is blank"."""
-    kind, value = kind_of(duckdb_type), rule.value.strip()
+def condition(rule, column: str, duckdb_type: str, title: str | None = None, blanks: bool = True) -> str:
+    """One filter as SQL. Blank rows only pass "is not", "is none of" and "is blank".
+
+    Without `blanks`, they only pass "is blank".
+    """
+    kind, value, title = kind_of(duckdb_type), rule.value.strip(), title or rule.column
     if rule.op not in FILTERS[kind]:
-        raise ProjectError(f"That filter doesn't suit “{rule.column}”. Choose another one.")
+        raise ProjectError(f"That filter doesn't suit “{title}”. Choose another one.")
     if rule.op in {"blank", "not_blank"}:
         tested = f"nullif(trim({column}), '')" if kind == "text" else column
         return f"{tested} is {'not ' if rule.op == 'not_blank' else ''}null"
     if kind == "boolean":
         return f"{column} = {rule.op}"
     if not value:
-        raise ProjectError(f"Fill in the filter on “{rule.column}”, or remove it.")
+        raise ProjectError(f"Fill in the filter on “{title}”, or remove it." if blanks
+                           else f"Fill in the value to compare “{title}” with.")
+    compare = "<>" if rule.op == "is_not" and not blanks else COMPARE.get(rule.op)
     if kind == "number":
         if not re.fullmatch(r"-?\d+(\.\d+)?", value):
-            raise ProjectError(f"“{value}” isn't a number, so it can't be compared with “{rule.column}”. Leave out commas and symbols.")
-        return f"{column} {COMPARE[rule.op]} {value}"
+            raise ProjectError(f"“{value}” isn't a number, so it can't be compared with “{title}”. Leave out commas and symbols.")
+        return f"{column} {compare} {value}"
     if kind == "date":
         try:
             day = date.fromisoformat(value).isoformat()
         except ValueError:
-            raise ProjectError(f"“{value}” isn't a date, so it can't be compared with “{rule.column}”.")
+            raise ProjectError(f"“{value}” isn't a date, so it can't be compared with “{title}”.")
         whole_day = column if duckdb_type == "DATE" else f"cast({column} as date)"
-        return f"{whole_day} {COMPARE[rule.op]} date '{day}'"
+        return f"{whole_day} {compare} date '{day}'"
     # Like Excel, text matches whatever its capitals or the spaces around it.
-    text = f"lower(trim({column}))"
+    text = f"lower(trim({column}))" if blanks else f"lower(nullif(trim({column}), ''))"
     if rule.op == "contains":
         return f"strpos({text}, {literal(value.lower())}) > 0"
     if rule.op in {"any_of", "none_of"}:
         values = dict.fromkeys(line.strip().lower() for line in value.splitlines() if line.strip())
         listed = f"{text} in ({', '.join(map(literal, values))})"
-        return listed if rule.op == "any_of" else f"({listed}) is not true"
-    return f"{text} {COMPARE[rule.op]} {literal(value.lower())}"
+        if rule.op == "any_of":
+            return listed
+        return f"({listed}) is not true" if blanks else listed.replace(" in (", " not in (", 1)
+    return f"{text} {compare} {literal(value.lower())}"
 
 
 class Query:
     def __init__(self, model, nodes: dict[str, dict], available: dict[str, dict[str, str]]):
-        self.model, self.nodes, self.available = model, nodes, available
+        self.model, self.nodes = model, nodes
+        self.calculations = {c.id: c for c in model.calculations}
+        self.made: dict[str, str] = {}
+        self.available = {**available, "calc": {}}
+        for calc in model.calculations:
+            self.available["calc"][calc.id] = self._type(calc)
         names = {table: node.get("table", node["name"]) for table, node in nodes.items()}
         if len({name.lower() for name in names.values()}) < len(names):  # such as sales.orders and a model called orders
             names["join"] += "_2"
@@ -121,11 +139,117 @@ class Query:
         return f"{self.names[table]}.{quote(name)}" if self.model.join else quote(name)
 
     def _column(self, table: str, name: str) -> str:
+        if table == "calc":
+            text = self._calculated(name)
+            return f"({text})" if self.calculations[name].kind == "maths" else text
         # Some columns of a database table need converting to be the same on DuckDB and Postgres.
         return self.nodes[table].get("expressions", {}).get(name, "{}").replace("{}", self._plain(table, name))
 
+    def _type(self, calc) -> str:
+        """DuckDB's type for the result, as far as it matters here."""
+        if calc.kind != "maths":
+            return "VARCHAR"
+        sizes = [self._size(part) for part in calc.parts]
+        if calc.op == "divide" or None in sizes:
+            return "DOUBLE"
+        if all(self._whole(part) for part in calc.parts):
+            return "BIGINT"
+        decimals = [size[1] for size in sizes]
+        scale = sum(decimals) if calc.op == "multiply" else max(decimals)
+        if calc.op == "multiply" and scale > EXACT_DECIMALS:
+            return "DOUBLE"
+        wide = any(size[0] > 18 for size in sizes) or (calc.op == "multiply" and scale > NARROW_DECIMALS)
+        return f"DECIMAL({38 if wide else 18},{scale})"
+
+    def _size(self, part) -> tuple[int, int] | None:
+        """(digits, decimals), or None for a number that isn't exact."""
+        if part.table == "number":
+            digits, _, decimals = part.value.strip().lstrip("-").partition(".")
+            return len(digits + decimals), len(decimals)
+        kind = self._type_of(part)
+        found = re.fullmatch(r"DECIMAL\((\d+),\s*(\d+)\)", kind)
+        if found:
+            return int(found[1]), int(found[2])
+        return (10 if SMALL_WHOLE.fullmatch(kind) else 19, 0) if "INT" in kind else None
+
+    def _type_of(self, item) -> str:
+        return self.available.get(item.table, {}).get(item.column, "")
+
+    def _whole(self, part) -> bool:
+        return "." not in part.value if part.table == "number" else "INT" in self._type_of(part)
+
+    def _calculated(self, calc_id: str) -> str:
+        if calc_id not in self.made:
+            calc = self.calculations[calc_id]
+            text = {"maths": self._maths, "label": self._label, "text": self._joined}[calc.kind](calc)
+            if len(text) > LONGEST:
+                raise ProjectError(f"“{calc.name}” is built from too many other calculations. Save some of them as a model first, then start from that.")
+            self.made[calc_id] = text
+        return self.made[calc_id]
+
+    def _maths(self, calc) -> str:
+        parts = []
+        for part in calc.parts:
+            number = part.value.strip()
+            parts.append(self._column(part.table, part.column) if part.table != "number" else f"({number})" if number.startswith("-") else number)
+        if calc.op == "divide":
+            # Postgres drops the decimals of whole numbers and stops at a zero. DuckDB makes that infinity.
+            below = parts[1] if calc.parts[1].table == "number" else f"nullif({parts[1]}, 0)"
+            return f"cast({parts[0]} as double precision) / {below}"
+        kind, sizes = self._type(calc), [self._size(part) for part in calc.parts]
+        first = next(i for i, part in enumerate(calc.parts) if part.table != "number")
+        if kind == "BIGINT" and SMALL_WHOLE.fullmatch(self._type_of(calc.parts[first])):
+            parts[first] = f"cast({parts[first]} as bigint)"  # the result may be too big for a normal whole number
+        elif calc.op == "multiply" and kind == "DOUBLE" and None not in sizes:
+            parts[first] = f"cast({parts[first]} as double precision)"
+        elif calc.op == "multiply" and kind.startswith("DECIMAL(38") and max(size[0] for size in sizes) <= 18:
+            parts[first] = f"cast({parts[first]} as decimal(38, {sizes[first][1]}))"
+        return f"{parts[0]} {MATHS[calc.op]} {parts[1]}"
+
+    def _label(self, calc) -> str:
+        def result(text):
+            return literal(text.strip()) if text.strip() else "null"
+
+        def test(rule):
+            return condition(rule, self._column(rule.table, rule.column), self._type_of(rule), self._title(rule), blanks=False)
+
+        lines = [f"when {test(rule)} then {result(rule.result)}" for rule in calc.rules]
+        if calc.otherwise.strip():
+            # A blank can't be compared, so it gets no label, unless a rule says what to do with blanks.
+            handled = {(r.table, r.column) for r in calc.rules if r.op in {"blank", "not_blank"}}
+            unknown = dict.fromkeys(
+                condition(rule.model_copy(update={"op": "blank"}), self._column(rule.table, rule.column), self._type_of(rule))
+                for rule in calc.rules if (rule.table, rule.column) not in handled)
+            if unknown:
+                lines.append(f"when {' or '.join(unknown)} then null")
+            lines.append(f"else {result(calc.otherwise)}")
+        return "case\n        " + "\n        ".join(lines) + "\n    end"
+
+    def _joined(self, calc) -> str:
+        parts = []
+        for part in calc.parts:
+            text, kind = self._column(part.table, part.column), self._type_of(part)
+            if kind != "VARCHAR":
+                text = f"cast({text} as varchar)"
+            if kind in {"DOUBLE", "FLOAT"}:  # DuckDB writes 2.0 where Postgres writes 2
+                text = f"regexp_replace({text}, '[.]0$', '')"
+            parts.append(f"nullif(trim({text}), '')" if kind == "VARCHAR" else text)
+        return f"nullif(concat_ws({', '.join([literal(calc.separator), *parts])}), '')"
+
+    def _title(self, item) -> str:
+        return self.calculations[item.column].name if item.table == "calc" else item.column
+
+    def _uses_join(self, item) -> bool:
+        if item.table != "calc":
+            return item.table == "join"
+        calc = self.calculations[item.column]
+        return any(self._uses_join(used) for used in (calc.rules if calc.kind == "label" else calc.parts))
+
     def _shown(self, column) -> str:
-        plain, text = self._plain(column.table, column.source), self._column(column.table, column.source)
+        if column.table == "calc":
+            plain, text = None, self._calculated(column.source)
+        else:
+            plain, text = self._plain(column.table, column.source), self._column(column.table, column.source)
         if column.trim:
             text = f"nullif(trim({text}), '')"  # only spaces means blank
         if column.case:
@@ -151,8 +275,9 @@ class Query:
         )
 
     def _where(self, only: str | None = None) -> str:
-        tests = [condition(f, self._column(f.table, f.column), self.available[f.table][f.column])
-                 for f in self.model.filters if only in (None, f.table)]
+        """With `only`, just the filters that don't need the second table."""
+        tests = [condition(f, self._column(f.table, f.column), self.available[f.table][f.column], self._title(f))
+                 for f in self.model.filters if only is None or not self._uses_join(f)]
         return "\nwhere " + "\n    and ".join(tests) if tests else ""
 
     # --- what the preview reports ---

@@ -49,6 +49,9 @@ Tests of building in Postgres also need dbt Core, which the page can install.
   `{{ "{{" }}`. Snapshots and sources written by hand aren't listed.
 - A model can combine two tables, matched on one column from each. The preview counts rows that are dropped, left
   blank or repeated.
+- Calculated columns are maths on two parts, if/then labels or joined text. Each can use those above it. A blank or a
+  division by zero gives a blank, and division keeps its decimals, so DuckDB and Postgres agree. DuckDB stops when a
+  product of decimals gets too long, so the SQL widens them, or uses a floating-point number past 12 decimals.
 - Filters keep the rows that pass all of them, before any totals. Text is compared without capitals or outer
   spaces, and "is not" keeps blank rows.
 - A model can also be a summary: grouped columns, totals and a row count. Previews show numbers to 15 digits, as

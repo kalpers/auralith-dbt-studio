@@ -7,13 +7,13 @@ from typing import Literal
 
 import duckdb
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import sources as database
 from .errors import explain
 from .excel import table_name
 from .project import Project, ProjectError
-from .query import Query, kind_of, literal, quote
+from .query import FILTERS, Query, kind_of, literal, quote
 from .seeds import NAME, RESERVED
 from .warehouse import opened, sample
 
@@ -22,9 +22,9 @@ JINJA_START = re.compile(r"\{[{%#]")
 
 
 class Column(BaseModel):
-    source: str
+    source: str  # for a calculated column, the ID of its calculation
     name: str
-    table: Literal["main", "join"] = "main"
+    table: Literal["main", "join", "calc"] = "main"
     trim: bool = False
     case: Literal["", "upper", "lower"] = ""
     not_null: bool = False
@@ -44,10 +44,34 @@ class Join(BaseModel):
 
 
 class Filter(BaseModel):
-    table: Literal["main", "join"] = "main"
+    table: Literal["main", "join", "calc"] = "main"
     column: str
     op: str
     value: str = ""
+
+
+class Rule(Filter):
+    """One line of an if/then label. An empty result leaves the row blank."""
+    result: str = ""
+
+
+class Part(BaseModel):
+    """A column, or a number typed in."""
+    table: Literal["main", "join", "calc", "number"] = "main"
+    column: str = ""
+    value: str = ""
+
+
+class Calculation(BaseModel):
+    """A new column worked out from others, including calculations above it."""
+    id: str  # stays the same when it's renamed
+    name: str
+    kind: Literal["maths", "label", "text"]
+    op: Literal["add", "subtract", "multiply", "divide"] = "multiply"  # maths
+    parts: list[Part] = []  # two for maths, two or more for text
+    rules: list[Rule] = []  # label: the first that matches wins
+    otherwise: str = ""
+    separator: str = ""  # text
 
 
 class Model(BaseModel):
@@ -55,6 +79,7 @@ class Model(BaseModel):
     name: str
     columns: list[Column]
     join: Join | None = None
+    calculations: list[Calculation] = Field(default=[], max_length=50)
     filters: list[Filter] = []  # rows must pass all of them, before any totals
     summary: bool = False  # one row for each combination of the grouped columns
     count_name: str | None = None  # in a summary, a column that counts the rows
@@ -185,26 +210,29 @@ def _check(project: Project, model: Model, available: dict[str, dict[str, str]])
                 raise ProjectError("Choose the column to match on in each table.")
             if JINJA.search(key):
                 raise ProjectError(f"dbt can't use the column name “{key}”. Rename it in the source file.")
+    _check_calculations(model, available)
+    titles = {c.id: c.name for c in model.calculations}
     for rule in model.filters:
         if rule.column not in available.get(rule.table, {}):
             raise ProjectError("Choose a column for each filter, or remove it.")
         if JINJA.search(rule.column) or JINJA.search(rule.value):
-            raise ProjectError(f"The filter on “{rule.column}” has brackets that dbt would treat as code.")
+            raise ProjectError(f"The filter on “{titles.get(rule.column, rule.column)}” has brackets that dbt would treat as code.")
     seen = set()
     if model.summary and model.count_name is not None:
         if not NAME.fullmatch(model.count_name):
             raise ProjectError("Name the row count using only letters, numbers and underscores, starting with a letter.")
         seen.add(model.count_name.lower())
     for column in model.columns:
+        title = titles.get(column.source, column.source) if column.table == "calc" else column.source
         if column.source not in available.get(column.table, {}):
             raise ProjectError(f"The table no longer has a column called “{column.source}”. Choose the table again.")
         if JINJA.search(column.source):
             raise ProjectError(f"dbt can't use the column name “{column.source}”. Rename it in the source file.")
         kind = kind_of(available[column.table][column.source])
         if model.summary and column.total in {"sum", "average"} and kind != "number":
-            raise ProjectError(f"“{column.source}” doesn't hold numbers, so it can't be added up or averaged.")
+            raise ProjectError(f"“{title}” doesn't hold numbers, so it can't be added up or averaged.")
         if model.summary and column.period and (kind != "date" or column.total):
-            raise ProjectError(f"“{column.source}” can't be grouped by {column.period}, because it doesn't hold dates.")
+            raise ProjectError(f"“{title}” can't be grouped by {column.period}, because it doesn't hold dates.")
         if not NAME.fullmatch(column.name):
             raise ProjectError(f"“{column.name}” can't be a column name. Use only letters, numbers and underscores, starting with a letter.")
         if column.name.lower() in seen:
@@ -215,6 +243,62 @@ def _check(project: Project, model: Model, available: dict[str, dict[str, str]])
                 raise ProjectError(f"List the values allowed in “{column.name}”.")
             if any(JINJA.search(v) for v in column.accepted):
                 raise ProjectError(f"An allowed value for “{column.name}” has brackets that dbt would treat as code.")
+
+
+def _check_calculations(model: Model, available: dict[str, dict[str, str]]):
+    # Each one can only use those above it, so none can depend on itself.
+    ready = {**available, "calc": {}}
+    names = set()
+    for calc in model.calculations:
+        if not NAME.fullmatch(calc.name):
+            raise ProjectError("Name each calculated column using only letters, numbers and underscores, starting with a letter.")
+        if calc.name.lower() in names:
+            raise ProjectError(f"Two calculated columns are named “{calc.name}”. Give one of them another name.")
+        names.add(calc.name.lower())
+        if not re.fullmatch(r"\w{1,40}", calc.id) or calc.id in ready["calc"]:
+            raise ProjectError(f"“{calc.name}” couldn't be read. Remove it and add it again.")
+        used = calc.rules if calc.kind == "label" else [p for p in calc.parts if p.table != "number"]
+        for item in used:
+            if item.column not in ready.get(item.table, {}):
+                raise ProjectError(f"Choose every column that “{calc.name}” uses.")
+            if JINJA.search(item.column):
+                raise ProjectError(f"dbt can't use the column name “{item.column}”. Rename it in the source file.")
+        kinds = [kind_of(ready[item.table][item.column]) for item in used]
+        if calc.kind == "maths":
+            _check_maths(calc, kinds)
+        elif calc.kind == "text":
+            if len(calc.parts) < 2 or len(used) < len(calc.parts):
+                raise ProjectError(f"Choose at least two columns to join in “{calc.name}”.")
+            if "other" in kinds:
+                raise ProjectError(f"“{calc.name}” uses a column that can't be joined as text. Choose another one.")
+            _no_code(calc, [calc.separator])
+        else:
+            if not calc.rules:
+                raise ProjectError(f"Add at least one rule to “{calc.name}”.")
+            if not any(text.strip() for text in [calc.otherwise, *(r.result for r in calc.rules)]):
+                raise ProjectError(f"Fill in a label for “{calc.name}”.")
+            if any(rule.op not in FILTERS[kind] for rule, kind in zip(calc.rules, kinds)):
+                raise ProjectError(f"A rule in “{calc.name}” doesn't suit its column. Choose another one.")
+            _no_code(calc, [calc.otherwise, *(text for r in calc.rules for text in (r.value, r.result))])
+        ready["calc"][calc.id] = available["calc"][calc.id]
+
+
+def _check_maths(calc: Calculation, kinds: list[str]):
+    if len(calc.parts) != 2 or not kinds:
+        raise ProjectError(f"“{calc.name}” needs two parts, and at least one of them has to be a column.")
+    if set(kinds) != {"number"}:
+        raise ProjectError(f"“{calc.name}” uses a column that doesn't hold numbers, so it can't do maths with it.")
+    for part in calc.parts:
+        if part.table == "number" and not re.fullmatch(r"-?\d{1,15}(\.\d{1,10})?", part.value.strip()):
+            raise ProjectError(f"“{part.value.strip()}” isn't a number that “{calc.name}” can use. Leave out commas and symbols."
+                               if part.value.strip() else f"Fill in the number in “{calc.name}”.")
+    if calc.op == "divide" and calc.parts[1].table == "number" and not float(calc.parts[1].value):
+        raise ProjectError(f"“{calc.name}” can't divide by zero.")
+
+
+def _no_code(calc: Calculation, texts: list[str]):
+    if any(JINJA.search(text) for text in texts):
+        raise ProjectError(f"“{calc.name}” has brackets that dbt would treat as code.")
 
 
 def _allowed(column: Column) -> list[str]:
