@@ -94,6 +94,36 @@ docker run --rm -e DBT_POSTGRES_HOST -e DBT_POSTGRES_DATABASE -e DBT_POSTGRES_US
 - **Other settings** are `DBT_POSTGRES_PORT` and `DBT_POSTGRES_SCHEMA`. Pass them with `-e` in the same way.
 - **If anything fails**, the command ends with an error code, so a scheduler can tell.
 
+## Releases
+
+A release is a version of this project that you can always go back to: a tested Docker image, and a page that lists what
+changed. It doesn't change your production database.
+
+To make one, open the **Actions** tab on GitHub, choose **Release**, then **Run workflow**. Enter a version number that's
+higher than the last one:
+
+| You've made | Raise | Example |
+|---|---|---|
+| A fix | The last number | `1.0.0` to `1.0.1` |
+| An addition, such as a new model | The middle number | `1.0.1` to `1.1.0` |
+| A change that could break someone's reports, such as a renamed column | The first number | `1.1.0` to `2.0.0` |
+
+If anything fails, nothing appears under **Releases**. Fix it and use the same number again.
+
+**After the first release**, only you can see the image. To let anyone download it, open your GitHub profile, then
+**Packages > auralith-dbt-studio > Package settings > Change visibility**. It holds your models and seeds, and GitHub
+doesn't let you make it private again.
+
+To run a release, use its name in place of `dbt-studio-build` in the `docker run` command above. You don't need to create the
+image yourself:
+
+```
+ghcr.io/kalpers/auralith-dbt-studio:1.0.0
+```
+
+To go back to an earlier version, run that version's image. This brings back its models and seeds, but not old data in
+your database. `latest` is always the newest release, so use a number if you don't want it to change by itself.
+
 ## Good to know
 
 - **Checks on GitHub can't see your database.** They use empty tables with the same columns, which finds mistakes in the

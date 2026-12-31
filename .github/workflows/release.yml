@@ -1,0 +1,105 @@
+# Makes a release: a tested Docker image with a version number, and a page that lists what changed.
+# To make one, open the Actions tab, choose Release, then Run workflow. See deploy/README.md.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version number, such as 1.0.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release # one at a time, and never stopped halfway
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      number: ${{ steps.check.outputs.number }}
+    steps:
+      - name: Check the version number
+        id: check
+        shell: bash
+        env:
+          WANTED: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF" = refs/heads/main ] || stop "Releases are only made from main. Choose main under 'Use workflow from'."
+          number="${WANTED#v}"
+          [[ "$number" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || stop "The version should be three numbers with dots, such as 1.0.0."
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref')
+          newest=$(sed -nE 's#^refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$#\1#p' <<< "$tags" | sort -V | tail -1)
+          if [ -n "$newest" ]; then
+            [ "$number" != "$newest" ] || stop "Version $number already exists. Choose a higher number."
+            [ "$(printf '%s\n' "$number" "$newest" | sort -V | tail -1)" = "$number" ] || stop "Version $newest is already out, so choose a higher number."
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: version
+    uses: ./.github/workflows/dbt-check.yml
+
+  publish:
+    needs: [version, check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # to create the release
+      packages: write # to upload the image
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: temporary
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      VERSION: ${{ needs.version.outputs.number }}
+      # This database exists only while the image is tested.
+      DBT_POSTGRES_HOST: localhost
+      DBT_POSTGRES_DATABASE: postgres
+      DBT_POSTGRES_USER: postgres
+      DBT_ENV_SECRET_POSTGRES_PASSWORD: temporary
+      DBT_POSTGRES_SSLMODE: disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          docker build --tag "$image:$VERSION" --tag "$image:latest" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+      # The same steps as in docker-image.yml, on the image that's about to be uploaded.
+      - name: Test the image
+        run: |
+          env | grep -o '^DBT_[A-Z_]*' > "$RUNNER_TEMP/settings" # only the names, so docker reads the values itself
+          docker run --rm --network host --env-file "$RUNNER_TEMP/settings" \
+            --volume "$PWD/deploy/empty_sources.py:/project/deploy/empty_sources.py:ro" \
+            --entrypoint python "$IMAGE:$VERSION" deploy/empty_sources.py postgres
+          docker run --rm --network host --env-file "$RUNNER_TEMP/settings" "$IMAGE:$VERSION"
+      - name: Upload the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"
+      # Last, so that a run that fails can be tried again with the same number.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes \
+            --notes "Docker image: \`$IMAGE:$VERSION\`. To run it, see [deploy/README.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/v$VERSION/deploy/README.md)."
