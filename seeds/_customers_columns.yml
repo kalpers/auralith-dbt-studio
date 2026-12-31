@@ -1,0 +1,14 @@
+# Written by dbt Studio. Change it there, because it can't keep comments added here.
+seeds:
+- name: customers
+  description: Customer Data
+  config:
+    tags:
+    - customer
+  columns:
+  - name: id
+    description: Identifier
+  - name: name
+    description: Name Of Customer
+  - name: state
+    description: State
