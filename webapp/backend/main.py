@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import latest, library, models, postgres, postgres_build, publish, seed_bin, sources
+from . import descriptions, latest, library, models, postgres, postgres_build, publish, seed_bin, sources
 from .columns import keep_as_text
 from .download import TYPES, chunks, table_file
 from .excel import ChooseSheet
@@ -260,6 +260,16 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
     def swap_model(name: str):
         with runner.exclusive():
             return library.swap(project, name)
+
+    @app.get("/api/descriptions")
+    def list_descriptions():
+        with runner.exclusive():
+            return descriptions.listing(project)
+
+    @app.put("/api/descriptions")
+    def save_description(wanted: descriptions.Description):
+        with runner.exclusive():
+            return descriptions.save(project, wanted)
 
     @app.get("/api/publish")
     def publish_status():

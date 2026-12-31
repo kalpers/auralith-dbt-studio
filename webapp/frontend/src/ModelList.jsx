@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import DescribeLink from './DescribeLink.jsx'
 import ConfirmDelete from './ConfirmDelete.jsx'
 
 export default function ModelList({ saved, disabled, onEdit, onDelete, onSwap }) {
@@ -14,6 +15,7 @@ export default function ModelList({ saved, disabled, onEdit, onDelete, onSwap })
               {m.problem ? <span>{m.problem}, so it can’t be changed here</span> : (
                 <div className="end row">
                   <button disabled={disabled} onClick={() => onEdit(m)}>Edit</button>
+                  <DescribeLink id={`model.${m.name}`} name={m.name} />
                   {m.other_version && (
                     <button disabled={disabled} onClick={() => onSwap(m.name)}>{m.other_version === 'undo' ? 'Undo change' : 'Redo change'}</button>
                   )}

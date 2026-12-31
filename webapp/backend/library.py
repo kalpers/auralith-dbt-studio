@@ -13,7 +13,7 @@ import duckdb
 from pydantic import ValidationError
 
 from . import models
-from .models import Model
+from .models import About, Model
 from .project import SHARED, Project, ProjectError
 from .seeds import NAME, write_file
 from .sources import label
@@ -30,13 +30,13 @@ CODE_FOLDERS = {"model-paths": "models", "snapshot-paths": "snapshots", "test-pa
 
 def listing(project: Project) -> dict:
     found = []
-    recipes = _recipes(project)
-    parents = _parents(project, recipes)
-    for name, recipe in sorted(recipes.items()):
+    ours = recipes(project)
+    parents = _parents(project, ours)
+    for name, recipe in sorted(ours.items()):
         found.append({
             "name": recipe["model"]["name"],
             "source": " and ".join(label(s) for s in _sources(recipe["model"])),
-            "problem": _difference(project, recipe),
+            "problem": difference(project, recipe),
             "used_by": _users(parents, name),
             "other_version": _kept_kind(project, name),
         })
@@ -65,7 +65,7 @@ def preview(project: Project, model: Model) -> dict:
 def create(project: Project, model: Model) -> dict:
     model.editing = False
     models.preview(project, model)  # never save something that can't run
-    version = _version(project, model)
+    version = _version(model, models.sql(project, model), About())
     _refuse_existing(project, model.name)
     _put(project, version)
     for kind in ("undo", "redo"):
@@ -78,10 +78,20 @@ def update(project: Project, name: str, model: Model) -> dict:
     model.editing = True
     _check_edit(project, recipe, model)
     models.preview(project, model)
-    version = _version(project, model)
-    paths = _paths(project, model.name)
-    if "yml" in version["texts"] and "yml" not in recipe["files"] and paths["yml"].exists():
-        raise ProjectError(f"{paths['yml'].name} already exists in the {paths['yml'].parent.name} folder.")
+    return _replace(project, recipe, _version(model, models.sql(project, model), _carried(recipe, model)))
+
+
+def annotate(project: Project, name: str, about: About) -> dict:
+    """Change what's written about the model, and nothing else."""
+    recipe = _editable(project, name)
+    return _replace(project, recipe, _version(Model.model_validate(recipe["model"]), _current(project, recipe)["texts"]["sql"], about))
+
+
+def _replace(project: Project, recipe: dict, version: dict) -> dict:
+    name = recipe["model"]["name"]
+    file = settings_file(project, name)
+    if "yml" in version["texts"] and "yml" not in recipe["files"] and file.exists():
+        raise ProjectError(f"{file.name} already exists in the {file.parent.name} folder.")
     current = _current(project, recipe)
     if version["texts"] != current["texts"]:
         _keep(project, "undo", current)
@@ -92,7 +102,7 @@ def update(project: Project, name: str, model: Model) -> dict:
 
 def delete(project: Project, name: str, drop_table: bool) -> dict:
     recipe = _editable(project, name)
-    users = _users(_parents(project, _recipes(project)), name.lower())
+    users = _users(_parents(project, recipes(project)), name.lower())
     if users:
         raise ProjectError(f"“{name}” can't be deleted because {name_list(users)} {'uses' if len(users) == 1 else 'use'} it.")
     current = _current(project, recipe)
@@ -110,7 +120,7 @@ def swap(project: Project, name: str) -> dict:
     version = _read_kept(project, kind, name) if kind else None
     if not version:
         raise ProjectError("There is no other version of this model to go back to.")
-    recipe = _recipes(project).get(name.lower())
+    recipe = recipes(project).get(name.lower())
     if recipe is None:
         if name.lower() in taken(project):
             raise ProjectError(f"Something else is now called “{name}”, so the deleted model can't come back.")
@@ -147,7 +157,7 @@ def lineage(project: Project) -> list[dict]:
         if name.lower() not in found and (project.root / (source.get("original_file_path") or "?")).is_file():
             found[name.lower()] = (name, "source")
 
-    parents = _parents(project, _recipes(project))
+    parents = _parents(project, recipes(project))
     tables = []
     for key, (name, kind) in found.items():
         # A seed can share its name with something in the manifest, but reads from nothing.
@@ -164,6 +174,10 @@ def lineage(project: Project) -> list[dict]:
 def _paths(project: Project, name: str) -> dict[str, Path]:
     folder = project.root / (project.config.get("model-paths") or ["models"])[0]
     return {"sql": folder / f"{name}.sql", "yml": folder / f"_{name}.yml"}
+
+
+def settings_file(project: Project, name: str) -> Path:
+    return _paths(project, name)["yml"]
 
 
 def _sources(model: dict) -> list[str]:
@@ -186,25 +200,47 @@ def _fingerprint(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _version(project: Project, model: Model) -> dict:
-    texts = models.files(project, model)
+def _version(model: Model, sql: str, about: About) -> dict:
+    texts = {"sql": sql, "yml": models.yml(model, about)}
+    texts = {kind: text for kind, text in texts.items() if text}
     return {"texts": texts, "recipe": {
         "version": VERSION,
         "model": model.model_dump(exclude={"editing"}),
+        **({"about": about.model_dump()} if about != About() else {}),
         "files": {kind: _fingerprint(text) for kind, text in texts.items()},
     }}
+
+
+def about(recipe: dict) -> About:
+    return About.model_validate(recipe.get("about") or {})
+
+
+def column_names(recipe: dict) -> list[str]:
+    model = Model.model_validate(recipe["model"])
+    return [c.name for c in model.columns] + ([model.count_name] if model.summary and model.count_name is not None else [])
+
+
+def _carried(recipe: dict, model: Model) -> About:
+    """The descriptions, following columns that were given another name."""
+    before, texts = Model.model_validate(recipe["model"]), about(recipe)
+    names = {(c.table, c.source): c.name for c in before.columns}
+    columns = {c.name: texts.columns.get(names.get((c.table, c.source)), "") for c in model.columns}
+    if model.summary and model.count_name is not None:
+        columns[model.count_name] = texts.columns.get(before.count_name, "") if before.summary else ""
+    return texts.model_copy(update={"columns": {name: text for name, text in columns.items() if text}})
 
 
 def _valid(recipe, name: str) -> bool:
     try:
         model = Model.model_validate(recipe["model"])
+        about(recipe)
         return (recipe["version"] == VERSION and isinstance(recipe["files"], dict) and "sql" in recipe["files"]
                 and bool(NAME.fullmatch(model.name)) and model.name.lower() == name.lower())
     except (KeyError, TypeError, ValidationError):
         return False
 
 
-def _recipes(project: Project) -> dict[str, dict]:
+def recipes(project: Project) -> dict[str, dict]:
     """By lower-case name. One whose files are all gone was deleted by hand, so it's skipped."""
     found = {}
     for path in (project.root / SHARED).glob("*.json"):
@@ -217,7 +253,7 @@ def _recipes(project: Project) -> dict[str, dict]:
     return found
 
 
-def _difference(project: Project, recipe: dict) -> str | None:
+def difference(project: Project, recipe: dict) -> str | None:
     for kind, path in _paths(project, recipe["model"]["name"]).items():
         text, expected = _read(path), recipe["files"].get(kind)
         shown = path.relative_to(project.root).as_posix()
@@ -231,12 +267,12 @@ def _difference(project: Project, recipe: dict) -> str | None:
 
 
 def _editable(project: Project, name: str) -> dict:
-    recipe = _recipes(project).get(name.lower())
+    recipe = recipes(project).get(name.lower())
     if not recipe:
         raise ProjectError(f"“{name}” wasn't made in dbt Studio, so it can't be changed here.")
-    difference = _difference(project, recipe)
-    if difference:
-        raise ProjectError(f"{difference}, so dbt Studio is leaving this model alone. Change it in that file instead.")
+    problem = difference(project, recipe)
+    if problem:
+        raise ProjectError(f"{problem}, so dbt Studio is leaving this model alone. Change it in that file instead.")
     return recipe
 
 
@@ -347,13 +383,13 @@ def _parents(project: Project, recipes: dict[str, dict]) -> dict[str, set[str]]:
 
 
 def reads_from(project: Project) -> dict[str, set[str]]:
-    return _parents(project, _recipes(project))
+    return _parents(project, recipes(project))
 
 
 def used_by(project: Project) -> dict[str, list[str]]:
     """What reads from each thing in the project, by lower-case name."""
     users: dict[str, list[str]] = {}
-    for user, sources in sorted(_parents(project, _recipes(project)).items()):
+    for user, sources in sorted(_parents(project, recipes(project)).items()):
         for source in sources - {user}:
             users.setdefault(source, []).append(user)
     return users
@@ -367,7 +403,7 @@ def _check_edit(project: Project, recipe: dict, model: Model):
     name = recipe["model"]["name"]
     if model.name != name:
         raise ProjectError("A saved model can't be renamed. Make a new one with the other name instead.")
-    parents = _parents(project, _recipes(project))
+    parents = _parents(project, recipes(project))
     below, queue = {name.lower()}, [name.lower()]
     while queue:
         for user in _users(parents, queue.pop()):

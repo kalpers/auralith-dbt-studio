@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { deleteSeed, keepAsText, restoreSeed, swapSeed, uploadSeed } from './api.js'
+import DescribeLink from './DescribeLink.jsx'
 import ConfirmDelete from './ConfirmDelete.jsx'
 
 const REBUILD = 'Its columns have changed, so open the ▾ menu beside “Run dbt build” and choose “Rebuild from scratch”.'
@@ -148,6 +149,7 @@ export default function Seeds({ seeds, deleted, disabled, onSaved }) {
                 {VERSION[s.other_version]}
               </button>
             )}
+            <DescribeLink id={`seed.${s.name}`} name={`${s.name}.csv`} />
             <button disabled={blocked} onClick={() => setAsking(s.name)} aria-label={`Delete ${s.name}.csv`}>Delete</button>
             </div>
             </div>

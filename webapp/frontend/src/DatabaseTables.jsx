@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import DescribeLink from './DescribeLink.jsx'
 import { addTable, api, connectPostgres, forgetPostgres, refreshTable, removeTable } from './api.js'
 
 const LIMITS = [[10000, '10,000 rows'], [100000, '100,000 rows'], [1000000, '1,000,000 rows'], ['', 'All rows']]
@@ -174,6 +175,7 @@ export default function DatabaseTables({ connection, tables, disabled, onChanged
               {t.name} <span>{t.copy ? `${describe(t.copy)}, copied ${when(t.copy.copied_at)}` : 'no copy on this computer yet'}</span>
               <div className="end row">
                 <button disabled={blocked || !connection} onClick={() => refresh(t)}>{t.copy ? 'Refresh copy' : 'Get copy'}</button>
+                <DescribeLink id={`source.${t.name}`} name={t.name} />
                 <button disabled={blocked} onClick={() => setRemoving(t.name)}>Remove</button>
               </div>
             </div>

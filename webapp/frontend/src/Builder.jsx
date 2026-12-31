@@ -12,7 +12,7 @@ const FAILURES = {
 const BLANK = { keep: true, trim: false, case: '', not_null: false, unique: false, accepted: false, values: '', total: '', period: '' }
 const CHECKS = { not_null: 'No blanks', unique: 'No duplicates', accepted: 'Only these values' }
 
-export default function Builder({ disabled, onChanged, onCount }) {
+export default function Builder({ changes, disabled, onChanged, onCount }) {
   const [tables, setTables] = useState(null) // null while the form is closed
   const [source, setSource] = useState('')
   const [name, setName] = useState('')
@@ -33,7 +33,7 @@ export default function Builder({ disabled, onChanged, onCount }) {
     () => api('/models').then(setSaved).catch((e) => setMessage({ kind: 'bad', text: e.message })),
     [],
   )
-  useEffect(() => { loadSaved() }, [loadSaved, disabled]) // again after each build
+  useEffect(() => { loadSaved() }, [loadSaved, disabled, changes]) // again after each build
   useEffect(() => { if (saved) onCount(saved.models.length) }, [saved, onCount])
 
   async function attempt(work) {
@@ -87,7 +87,6 @@ export default function Builder({ disabled, onChanged, onCount }) {
   const remove = (model, dropTable) => attempt(async () => {
     const result = await deleteModel(model.name, dropTable)
     setMessage({ kind: 'good', text: `Deleted ${result.name}${result.table_removed ? ' and its table' : ''}.` })
-    loadSaved()
     onChanged()
   })
 
@@ -95,7 +94,6 @@ export default function Builder({ disabled, onChanged, onCount }) {
     const result = await swapModel(which)
     const text = { undo: 'Put back the previous', redo: 'Put back the newer', restore: 'Brought back' }[result.action]
     setMessage({ kind: 'good', text: `${text} ${result.name}${result.action === 'restore' ? '' : ' model'}. Run a build to update the table.` })
-    loadSaved()
     onChanged()
   })
 
@@ -185,7 +183,6 @@ export default function Builder({ disabled, onChanged, onCount }) {
     const result = await (editing ? updateModel : createModel)(model())
     setTables(null)
     setMessage({ kind: 'good', text: `Saved ${result.files.join(' and ')}. Run a build to ${editing ? 'update' : 'create'} the table.` })
-    loadSaved()
     onChanged()
   })
 
