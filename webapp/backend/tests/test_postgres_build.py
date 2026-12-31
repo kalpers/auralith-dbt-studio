@@ -2,12 +2,14 @@
 import json
 from urllib.parse import urlsplit
 
+import duckdb
 import psycopg
 import pytest
 
 from webapp.backend import postgres_build
 from webapp.backend.errors import explain
 
+from .test_calculations import column, label, maths, number, text
 from .test_dbt import Studio, by_name
 from .test_postgres import SECRET, SERVER, add, detail, passwords, server  # noqa: F401  (fixtures)
 
@@ -74,6 +76,46 @@ def test_build_reads_the_real_table(app, server, writer):  # noqa: F811
     assert not (postgres_build.ROOT / "deploy/.user.yml").exists() and app.http.post("/api/seeds/customers/swap").status_code == 400
     again = Studio.reopen(app.root)
     assert again.http.get(API).json() == done, "it's remembered after a restart"
+
+
+@needs_core
+def test_calculations_give_the_same_answers(app, server, writer):  # noqa: F811
+    app.http.post(f"{API}/setup", json=writer)
+    add(app)
+    calculations = [
+        maths("half", column("id"), "divide", number("2")),
+        maths("over", column("amount"), "divide", column("rate")),
+        maths("less", column("id"), "subtract", number("1")),
+        maths("zero", column("amount"), "divide", column("less", "calc")),
+        maths("owed", column("amount"), "multiply", column("rate")),
+        maths("exact", column("amount"), "multiply", number("1.123456")),
+        maths("long", column("exact", "calc"), "multiply", number("1.12345678")),
+        maths("huge", column("id"), "multiply", number("2000000000")),
+        maths("minus", column("id"), "subtract", number("-3")),
+        label("size", ("amount", "main", "more", "100", "Large"), otherwise="Small"),
+        label("status", ("state", "main", "is_not", "new", "It's moving"), ("amount", "main", "blank", "", "No amount"), otherwise="New"),
+        label("early", ("day", "main", "less", "2026-02-01", "Early"), ("paid", "main", "true", "", "Paid"), otherwise="Late"),
+        text("words", column("customer"), column("state"), column("amount"), column("day"), column("paid"), column("half", "calc"), separator=" - "),
+    ]
+    saved = app.http.post("/api/models", json={"source": "source.shop.orders", "name": "worked_out", "calculations": calculations, "columns": [
+        {"source": "id", "name": "id"}, *({"table": "calc", "source": c["id"], "name": c["id"]} for c in calculations)]})
+    assert saved.status_code == 201, saved.text
+    summary = app.http.post("/api/models", json={"source": "source.shop.orders", "name": "by_size", "calculations": calculations, "summary": True,
+        "filters": [{"table": "calc", "column": "huge", "op": "at_least", "value": "4000000000"}], "count_name": "n", "columns": [
+            {"table": "calc", "source": "size", "name": "size"}, {"table": "calc", "source": "exact", "name": "total", "total": "sum"}]})
+    assert summary.status_code == 201, summary.text
+    assert app.build()["ok"]
+    done = build(app)
+    assert done["ok"], done["log"]
+    for name in ("worked_out", "by_size"):
+        with duckdb.connect(str(app.root / "warehouse.duckdb"), read_only=True) as here:
+            local = here.execute(f"select * from {name} order by 1").fetchall()
+        real = rows(server, f"select * from analytics.{name} order by 1")
+        assert len(local) == len(real) > 1
+        for mine, theirs in zip(sorted(local, key=str), sorted(real, key=str)):
+            for a, b in zip(mine, theirs, strict=True):
+                same = a == b if a is None or b is None or isinstance(a, str) else float(a) == pytest.approx(float(b), rel=1e-12)
+                assert same, (name, mine, theirs)
 
 
 @needs_core

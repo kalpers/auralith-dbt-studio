@@ -6,14 +6,30 @@ const TESTS = {
   boolean: [['true', 'is true'], ['false', 'is false'], ...BLANKS],
   other: BLANKS,
 }
+export const firstTest = (kind) => TESTS[kind][0][0]
 const NO_VALUE = ['blank', 'not_blank', 'true', 'false']
 const INPUT = { text: 'text', number: 'number', date: 'date' }
 
-export default function Filters({ filters, columns, otherTable, onChange }) {
+// The test and the value it compares with, for a filter or a rule.
+export function Test({ kind, rule, onChange }) {
+  return (
+    <>
+      <select aria-label="Test" value={rule.op} onChange={(e) => onChange({ op: e.target.value })}>
+        {TESTS[kind].map(([op, text]) => <option key={op} value={op}>{text}</option>)}
+      </select>
+      {['any_of', 'none_of'].includes(rule.op) ? (
+        <textarea aria-label="Values, one per line" placeholder="One per line" rows="3" value={rule.value} onChange={(e) => onChange({ value: e.target.value })} />
+      ) : !NO_VALUE.includes(rule.op) && (
+        <input type={INPUT[kind]} step="any" aria-label="Value" value={rule.value} onChange={(e) => onChange({ value: e.target.value })} />
+      )}
+    </>
+  )
+}
+
+export default function Filters({ filters, columns, label, onChange }) {
   const find = (f) => columns.find((c) => c.table === f.table && c.source === f.column)
-  const start = (c) => ({ table: c.table, column: c.source, op: TESTS[c.kind][0][0], value: '' })
+  const start = (c) => ({ table: c.table, column: c.source, op: firstTest(c.kind), value: '' })
   const change = (index, values) => onChange(filters.map((f, i) => (i === index ? { ...f, ...values } : f)))
-  const label = (c) => (c.table === 'join' ? `${otherTable}: ${c.source}` : c.source)
 
   return (
     <div className="field">
@@ -25,14 +41,7 @@ export default function Filters({ filters, columns, otherTable, onChange }) {
             <select aria-label="Column" value={columns.indexOf(column)} onChange={(e) => change(i, start(columns[e.target.value]))}>
               {columns.map((c, n) => <option key={n} value={n}>{label(c)}</option>)}
             </select>
-            <select aria-label="Test" value={f.op} onChange={(e) => change(i, { op: e.target.value })}>
-              {TESTS[column.kind].map(([op, text]) => <option key={op} value={op}>{text}</option>)}
-            </select>
-            {['any_of', 'none_of'].includes(f.op) ? (
-              <textarea aria-label="Values, one per line" placeholder="One per line" rows="3" value={f.value} onChange={(e) => change(i, { value: e.target.value })} />
-            ) : !NO_VALUE.includes(f.op) && (
-              <input type={INPUT[column.kind]} step="any" aria-label="Value" value={f.value} onChange={(e) => change(i, { value: e.target.value })} />
-            )}
+            <Test kind={column.kind} rule={f} onChange={(values) => change(i, values)} />
             <button onClick={() => onChange(filters.filter((_, n) => n !== i))} aria-label={`Remove filter ${i + 1}`}>Remove</button>
           </div>
         )
