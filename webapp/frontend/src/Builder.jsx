@@ -10,7 +10,7 @@ const FAILURES = {
   unique: (n) => `${n.toLocaleString()} ${n === 1 ? 'value is' : 'values are'} repeated`,
   accepted: (n) => `${n.toLocaleString()} ${n === 1 ? 'value is' : 'values are'} not on the list`,
 }
-const BLANK = { keep: true, trim: false, case: '', not_null: false, unique: false, accepted: false, values: '', total: '', period: '' }
+const BLANK = { keep: true, trim: false, case: '', not_null: false, unique: false, accepted: false, values: '', total: '', period: '', decimals: null }
 const CHECKS = { not_null: 'No blanks', unique: 'No duplicates', accepted: 'Only these values' }
 
 export default function Builder({ changes, disabled, onChanged, onCount }) {
@@ -20,6 +20,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
   const [columns, setColumns] = useState([])
   const [join, setJoin] = useState(null) // { source, left, right, keep }
   const [calcs, setCalcs] = useState([]) // each has a column too, with table "calc" and its ID as the source
+  const [totals, setTotals] = useState([]) // the same, worked out from a summary's totals, with table "total"
   const lastId = useRef(0) // never used twice, or a new one would take over an old one's description
   const [filters, setFilters] = useState([])
   const [summary, setSummary] = useState(false)
@@ -72,18 +73,21 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     const main = await restore(choices.source, 'main')
     const other = choices.join ? await restore(choices.join.source, 'join') : []
     const present = [...main, ...other]
+    const both = [...choices.calculations, ...choices.totals]
     const kept = []
-    for (const calc of choices.calculations) {
-      if (!uses(calc).every((u) => present.some((c) => c.table === u.table && c.source === u.column))) continue
+    for (const calc of both) {
+      const own = choices.totals.includes(calc) ? 'total' : 'calc'
+      if (!uses(calc).every((u) => u.table === 'count' || present.some((c) => c.table === u.table && c.source === u.column))) continue
       kept.push(calc)
-      const before = saved.get(`calc ${calc.id}`)
-      saved.delete(`calc ${calc.id}`)
-      const column = calcColumn(calc)
+      const before = saved.get(`${own} ${calc.id}`)
+      saved.delete(`${own} ${calc.id}`)
+      const column = calcColumn(calc, own)
       present.push(before ? { ...column, ...before, accepted: before.accepted !== null, values: (before.accepted ?? []).join('\n') } : { ...column, keep: false })
     }
     choose(choices.source, present, choices.join)
-    setCalcs(kept)
-    lastId.current = Math.max(0, ...choices.calculations.map((c) => Number(c.id.slice(1)) || 0))
+    setCalcs(choices.calculations.filter((c) => kept.includes(c)))
+    setTotals(choices.totals.filter((c) => kept.includes(c)))
+    lastId.current = Math.max(0, ...both.map((c) => Number(c.id.slice(1)) || 0))
     const [usable, lost] = [true, false].map((wanted) =>
       choices.filters.filter((f) => present.some((c) => c.table === f.table && c.source === f.column) === wanted))
     setFilters(usable)
@@ -92,8 +96,8 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     setName(choices.name)
     setEditing(model)
     setTables(found.filter((t) => t.name !== model.name))
-    const titles = new Map(choices.calculations.map((c) => [c.id, c.name]))
-    const dropped = choices.calculations.filter((c) => !kept.includes(c)).map((c) => c.id)
+    const titles = new Map(both.map((c) => [c.id, c.name]))
+    const dropped = both.filter((c) => !kept.includes(c)).map((c) => c.id)
     const missing = [...[...saved.values()].map((c) => c.source), ...lost.map((f) => f.column), ...dropped]
     const gone = [...new Set(missing.map((c) => titles.get(c) ?? c))]
     if (gone.length) {
@@ -119,6 +123,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     setColumns(found)
     setJoin(joined)
     setCalcs([])
+    setTotals([])
     setFilters([])
     setSummary(false)
     setCountName(null)
@@ -131,18 +136,17 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
   const combine = (id) => attempt(async () => {
     // Calculations that use the other table go with it, and so do those that use them.
     const stay = []
-    for (const calc of calcs) {
-      if (uses(calc).every((u) => u.table === 'main' || (u.table === 'calc' && stay.some((c) => c.id === u.column)))) stay.push(calc)
-    }
-    const remains = (table, source) => table === 'main' || (table === 'calc' && stay.some((c) => c.id === source))
+    const remains = (table, source) => ['main', 'count'].includes(table) || (table !== 'join' && stay.some((c) => c.id === source))
+    for (const calc of [...calcs, ...totals]) if (uses(calc).every((u) => remains(u.table, u.column))) stay.push(calc)
     const main = columns.filter((c) => c.table === 'main')
-    const worked = columns.filter((c) => c.table === 'calc' && remains('calc', c.source))
+    const worked = columns.filter((c) => ['calc', 'total'].includes(c.table) && remains(c.table, c.source))
     setPreview(null)
     setJoin(null)
-    setCalcs(stay)
+    setCalcs(calcs.filter((c) => stay.includes(c)))
+    setTotals(totals.filter((c) => stay.includes(c)))
     setFilters(filters.filter((f) => remains(f.table, f.column)))
     setColumns([...main, ...worked])
-    const left = calcs.filter((c) => !stay.includes(c)).map((c) => c.name || 'one without a name')
+    const left = [...calcs, ...totals].filter((c) => !stay.includes(c)).map((c) => c.name || 'one without a name')
     if (left.length) setMessage({ kind: 'warn', text: `Removed the calculations that used the other table: ${left.join(', ')}.` })
     if (!id) return
     const other = shortName(id)
@@ -164,7 +168,8 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     setSummary(on)
     setCountName(on ? 'row_count' : null)
     // Start a summary from nothing: a column left in by accident would stop rows being grouped together.
-    setColumns(columns.map((c) => ({ ...c, name: c.tidy ?? c.name, keep: !on, total: '', period: '' })))
+    setTotals([])
+    setColumns(columns.filter((c) => c.table !== 'total').map((c) => ({ ...c, name: c.tidy ?? c.name, keep: !on, total: '', period: '' })))
     setPreview(null)
   }
 
@@ -173,32 +178,43 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
   const shortName = (id) => tableName(id).split('.').pop().replace(/\W+/g, '_')
   const changeJoin = (values) => { setJoin({ ...join, ...values }); setPreview(null) }
 
-  const title = (c) => (c.table === 'calc' ? c.tidy || 'Calculation without a name' : c.source)
+  const title = (c) => (['calc', 'total'].includes(c.table) ? c.tidy || 'Calculation without a name' : c.source)
   const label = (c) => (c.table === 'join' ? `${tableName(join.source)}: ${c.source}` : title(c))
 
-  function changeCalcs(changed) {
+  function changeCalcs(own, changed) {
     setMessage(null)
-    setCalcs(changed)
-    setColumns([...columns.filter((c) => c.table !== 'calc'), ...changed.map((calc) => {
-      const old = columns.find((c) => c.table === 'calc' && c.source === calc.id)
-      const made = { ...(old ?? calcColumn(calc)), tidy: calc.name }
+    const set = own === 'calc' ? setCalcs : setTotals
+    set(changed)
+    const changedColumns = changed.map((calc) => {
+      const old = columns.find((c) => c.table === own && c.source === calc.id)
+      const made = { ...(old ?? calcColumn(calc, own)), tidy: calc.name }
       if (!old) return summary ? { ...made, ...used(made, firstUse(made)) } : made
       // The column takes on the new name, unless it was given another one.
       const automatic = (c) => (summary && c.keep ? used(c, c.period ? `:${c.period}` : c.total).name : c.tidy)
       return old.name === automatic(old) ? { ...made, name: automatic(made) } : made
-    })])
+    })
+    const rest = columns.filter((c) => c.table !== own)
+    setColumns(own === 'calc'
+      ? [...rest.filter((c) => c.table !== 'total'), ...changedColumns, ...rest.filter((c) => c.table === 'total')]
+      : [...rest, ...changedColumns])
     setPreview(null)
   }
 
-  function removeCalc(calc) {
-    const by = calcs.filter((c) => uses(c).some((u) => u.table === 'calc' && u.column === calc.id)).map((c) => c.name || 'another calculation')
-    if (filters.some((f) => f.table === 'calc' && f.column === calc.id)) by.push('a filter')
+  function removeCalc(own, calc) {
+    const by = [...calcs, ...totals].filter((c) => uses(c).some((u) => u.table === own && u.column === calc.id)).map((c) => c.name || 'another calculation')
+    if (filters.some((f) => f.table === own && f.column === calc.id)) by.push('a filter')
     if (by.length) {
       setMessage({ kind: 'warn', text: `${calc.name || 'That calculation'} is used by ${by.join(' and ')}, so it can't be removed yet.` })
       return
     }
-    changeCalcs(calcs.filter((c) => c.id !== calc.id))
+    changeCalcs(own, (own === 'calc' ? calcs : totals).filter((c) => c.id !== calc.id))
   }
+
+  const totalColumns = () => [
+    ...columns.filter((c) => c.keep && c.total && (c.kind === 'number' || c.total === 'distinct')).map((c) => ({ ...c, kind: 'number' })),
+    ...(countName === null ? [] : [{ table: 'count', source: 'rows', name: countName, kind: 'number' }]),
+    ...columns.filter((c) => c.table === 'total'),
+  ]
 
   const pick = (id) => attempt(async () => {
     choose('')
@@ -218,6 +234,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     editing: editing !== null,
     join,
     calculations: calcs.map((c) => ({ ...c, name: c.name.trim() })),
+    totals: totals.map((c) => ({ ...c, name: c.name.trim() })),
     filters: filters.map(({ table, column, op, value }) => ({ table, column, op, value })),
     summary,
     count_name: summary && countName !== null ? countName.trim() : null,
@@ -225,7 +242,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     columns: columns.filter((c) => c.keep).map((c) => ({
       table: c.table, source: c.source, name: c.name.trim(), trim: c.trim, case: c.case, not_null: c.not_null, unique: c.unique,
       total: summary ? c.total : '', period: summary ? c.period : '',
-      accepted: c.accepted ? c.values.split('\n') : null,
+      accepted: c.accepted ? c.values.split('\n') : null, decimals: canRound(c, summary) ? c.decimals : null,
     })),
   })
 
@@ -317,11 +334,11 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
               </>
             )}
             <Calculations
-              calcs={calcs} columns={columns} label={label} nextId={() => `c${++lastId.current}`}
-              onChange={changeCalcs} onRemove={removeCalc}
+              calcs={calcs} columns={columns.filter((c) => c.table !== 'total')} label={label} nextId={() => `c${++lastId.current}`}
+              onChange={(changed) => changeCalcs('calc', changed)} onRemove={(calc) => removeCalc('calc', calc)}
             />
             <Filters
-              filters={filters} columns={columns} label={label}
+              filters={filters} columns={columns.filter((c) => c.table !== 'total')} label={label}
               onChange={(changed) => { setFilters(changed); setPreview(null) }}
             />
             <div className="field">
@@ -344,6 +361,15 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
                 </>
               )}
             </div>
+            {summary && (
+              <Calculations
+                title="Calculate from the totals" own="total" kinds={['maths']}
+                calcs={totals} columns={totalColumns()} label={(c) => (c.table === 'total' ? title(c) : c.name)} nextId={() => `t${++lastId.current}`}
+                onChange={(changed) => changeCalcs('total', changed)} onRemove={(calc) => removeCalc('total', calc)}
+              >
+                <p className="muted">Such as total profit ÷ total revenue. Tick the totals you need in the list below first.</p>
+              </Calculations>
+            )}
             <table className="columns">
               <thead>
                 <tr>
@@ -351,15 +377,15 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
                   <th scope="col">Name</th>
                   {summary && <th scope="col">Use it to</th>}
                   <th scope="col">Trim spaces</th>
-                  <th scope="col">Letters</th>
+                  <th scope="col">Letters or decimals</th>
                   {Object.values(CHECKS).map((text) => <th scope="col" key={text}>{text}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {columns.map((c, i) => (
                   <Fragment key={`${c.table} ${c.source}`}>
-                    {(join || c.table === 'calc') && (i === 0 || columns[i - 1].table !== c.table) && (
-                      <tr><th scope="rowgroup" colSpan="9" className="table-name">{c.table === 'calc' ? 'Calculated' : `From ${tableName(c.table === 'main' ? source : join.source)}`}</th></tr>
+                    {(join || ['calc', 'total'].includes(c.table)) && (i === 0 || columns[i - 1].table !== c.table) && (
+                      <tr><th scope="rowgroup" colSpan="9" className="table-name">{{ calc: 'Calculated', total: 'Calculated from the totals' }[c.table] ?? `From ${tableName(c.table === 'main' ? source : join.source)}`}</th></tr>
                     )}
                     <ColumnChoices column={c} summary={summary} title={title(c)} label={c.table === 'join' ? `${tableName(join.source)} ${c.source}` : title(c)} onChange={(values) => change(i, values)} />
                   </Fragment>
@@ -416,7 +442,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
   )
 }
 
-const calcColumn = (calc) => ({ ...BLANK, table: 'calc', source: calc.id, name: calc.name, tidy: calc.name, text: false, kind: resultKind(calc) })
+const calcColumn = (calc, own) => ({ ...BLANK, table: own, source: calc.id, name: calc.name, tidy: calc.name, text: false, kind: resultKind(calc) })
 
 // Suggest only an obvious match: the same name, or customer_id with the id of customers.
 function guessMatch(main, other, name) {
@@ -463,6 +489,7 @@ const USES = {
 const PREFIX = { sum: 'total_', average: 'average_', distinct: 'number_of_' }
 
 function used(c, use) {
+  if (c.table === 'total') return { total: '', period: '', name: c.tidy }
   const [total, period = ''] = use.split(':')
   const extremes = c.kind === 'date' ? { min: 'first_', max: 'last_' } : { min: 'smallest_', max: 'largest_' }
   const prefix = total ? { ...PREFIX, ...extremes }[total] : ''
@@ -471,6 +498,8 @@ function used(c, use) {
 
 // An ID is a number that nobody wants added up.
 const firstUse = (c) => (c.kind === 'number' && /(^|_)id$/.test(c.tidy) ? '' : USES[c.kind][0][0])
+
+const canRound = (c, summary) => c.kind === 'number' && !(summary && c.total === 'distinct')
 
 function ColumnChoices({ column: c, summary, title, label, onChange }) {
   const tick = (key, text) => (
@@ -489,7 +518,7 @@ function ColumnChoices({ column: c, summary, title, label, onChange }) {
         <td>{c.keep && <input type="text" size="12" aria-label={`${label}: Name`} value={c.name} onChange={(e) => onChange({ name: e.target.value })} />}</td>
         {summary && (
           <td>
-            {c.keep && (
+            {c.keep && c.table !== 'total' && (
               <select aria-label={`${label}: Use it to`} value={c.period ? `:${c.period}` : c.total} onChange={(e) => onChange(used(c, e.target.value))}>
                 {USES[c.kind].map(([use, text]) => <option key={use} value={use}>{text}</option>)}
               </select>
@@ -503,6 +532,12 @@ function ColumnChoices({ column: c, summary, title, label, onChange }) {
               <option value="">As they are</option>
               <option value="upper">UPPER CASE</option>
               <option value="lower">lower case</option>
+            </select>
+          )}
+          {c.keep && canRound(c, summary) && (
+            <select aria-label={`${label}: Decimals`} value={c.decimals ?? ''} onChange={(e) => onChange({ decimals: e.target.value === '' ? null : Number(e.target.value) })}>
+              <option value="">As it is</option>
+              {[0, 1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n === 0 ? 'Whole number' : n === 1 ? '1 decimal' : `${n} decimals`}</option>)}
             </select>
           )}
         </td>
