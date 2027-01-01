@@ -167,9 +167,9 @@ def test_a_second_table_and_its_counts(shared):
     own = maths("own", column("id"), "multiply", number("10"))
     assert results(shared, both, join=join) == [[7, None, None, None]]
     over = lambda c, n: {"table": "calc", "column": c, "op": "more", "value": n}  # noqa: E731
-    counts = preview(shared, model(both, own, join=join, filters=[over("own", "20")])).json()["join"]
+    counts = preview(shared, model(both, own, join=join, filters=[over("own", "20")])).json()["joins"][0]
     assert (counts["rows"], counts["result"], counts["matched"]) == (2, 2, 1), "a filter on this table's own columns narrows its rows"
-    counts = preview(shared, model(both, own, join=join, filters=[over("both", "1")])).json()["join"]
+    counts = preview(shared, model(both, own, join=join, filters=[over("both", "1")])).json()["joins"][0]
     assert (counts["rows"], counts["result"]) == (4, 1)
     assert "Choose every column" in problem(shared, both)
 

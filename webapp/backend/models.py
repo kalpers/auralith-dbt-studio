@@ -19,12 +19,15 @@ from .warehouse import opened, sample
 
 JINJA = re.compile(r"\{[{%#]|[}%#]\}")
 JINJA_START = re.compile(r"\{[{%#]")
+MOST_TABLES = 6
+# The main table, and those added to it. The first to be added is called "join", as it was when there could only be one.
+Added = Literal["join", "join2", "join3", "join4", "join5", "join6"]
 
 
 class Column(BaseModel):
     source: str  # for a calculated column, the ID of its calculation
     name: str
-    table: Literal["main", "join", "calc", "total"] = "main"
+    table: Literal["main", "calc", "total"] | Added = "main"
     trim: bool = False
     case: Literal["", "upper", "lower"] = ""
     not_null: bool = False
@@ -44,8 +47,14 @@ class Join(BaseModel):
     keep: Literal["all", "matching"] = "all"  # what happens to main rows without a match
 
 
+class Link(Join):
+    """A further table, matched with the main one or one added before it."""
+    id: Added
+    to: Literal["main"] | Added = "main"  # the table that `left` is in
+
+
 class Filter(BaseModel):
-    table: Literal["main", "join", "calc"] = "main"
+    table: Literal["main", "calc"] | Added = "main"
     column: str
     op: str
     value: str = ""
@@ -58,7 +67,7 @@ class Rule(Filter):
 
 class Part(BaseModel):
     """A column, or a number typed in. In a calculation on totals, it's the total of that column."""
-    table: Literal["main", "join", "calc", "number", "count", "total"] = "main"
+    table: Literal["main", "calc", "number", "count", "total"] | Added = "main"
     column: str = ""
     value: str = ""
 
@@ -80,12 +89,18 @@ class Model(BaseModel):
     name: str
     columns: list[Column]
     join: Join | None = None
+    more: list[Link] = []  # tables after that one
     calculations: list[Calculation] = Field(default=[], max_length=50)
     filters: list[Filter] = []  # rows must pass all of them, before any totals
     summary: bool = False  # one row for each combination of the grouped columns
     count_name: str | None = None  # in a summary, a column that counts the rows
     totals: list[Calculation] = Field(default=[], max_length=50)  # in a summary, maths on its totals
     editing: bool = False  # the name belongs to a model being changed
+
+    @property
+    def links(self) -> list[Link]:
+        """Every added table, in order."""
+        return ([Link(id="join", **self.join.model_dump())] if self.join else []) + self.more
 
 
 class About(BaseModel):
@@ -143,7 +158,7 @@ def preview(project: Project, model: Model) -> dict:
                 "checks": _run_checks(connection, query.preview_sql(), model),
                 "filters": query.filter_effect(connection) if model.filters else None,
                 "summary": query.summary_effect(connection) if model.summary else None,
-                "join": query.join_effect(connection) if model.join else None,
+                "joins": query.join_effects(connection),
             }
         except duckdb.Error as exc:
             found = explain(str(exc))
@@ -183,10 +198,15 @@ def _node(project: Project, unique_id: str) -> dict:
 
 def _nodes(project: Project, model: Model) -> dict[str, dict]:
     nodes = {"main": _node(project, model.source)}
-    if model.join:
-        nodes["join"] = _node(project, model.join.source)
-        if nodes["join"]["unique_id"] == nodes["main"]["unique_id"]:
-            raise ProjectError("Choose two different tables to combine.")
+    if len(model.links) >= MOST_TABLES:
+        raise ProjectError(f"A model can combine up to {MOST_TABLES} tables. Save some of them as a model first, then start from that.")
+    for link in model.links:
+        if link.id in nodes or link.to not in nodes:
+            raise ProjectError("The tables couldn't be read. Remove the last one and add it again.")
+        node = _node(project, link.source)
+        if node["unique_id"] in {n["unique_id"] for n in nodes.values()}:
+            raise ProjectError(f"“{node['name']}” is already in this model. Choose two different tables to combine.")
+        nodes[link.id] = node
     return nodes
 
 
@@ -207,8 +227,8 @@ def _check(project: Project, model: Model, query: Query):
         raise ProjectError(f"Something is already called “{model.name}”. Choose another name.")
     if not model.columns and not (model.summary and model.count_name is not None):
         raise ProjectError("Keep at least one column.")
-    if model.join:
-        for table, key in (("main", model.join.left), ("join", model.join.right)):
+    for link in model.links:
+        for table, key in ((link.to, link.left), (link.id, link.right)):
             if key not in available[table]:
                 raise ProjectError("Choose the column to match on in each table.")
             if JINJA.search(key):
@@ -257,7 +277,7 @@ def _check(project: Project, model: Model, query: Query):
 
 def _check_calculations(query: Query, own: str, calculations: list[Calculation]):
     # Each one can only use those above it, so none can depend on itself.
-    tables = ("main", "join") if own == "calc" else ("shown",)
+    tables = tuple(query.nodes) if own == "calc" else ("shown",)
     ready = {**{table: query.available.get(table, {}) for table in tables}, own: {}}
     names, ids = set(), {c.id for c in query.model.calculations} if own == "total" else set()
     for calc in calculations:

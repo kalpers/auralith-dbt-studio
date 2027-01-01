@@ -19,7 +19,8 @@ from .seeds import NAME, write_file
 from .sources import label
 from .sources import tables as database_tables
 
-VERSION = 1
+# One with more than two tables gets its own version. An older app would otherwise open it without them.
+VERSION, MORE_TABLES = 1, 2
 JINJA_COMMENT = re.compile(r"\{#.*?#\}", re.S)
 REF = re.compile(r"\bref\(\s*(?:['\"][^'\"]+['\"]\s*,\s*)?['\"]([^'\"]+)['\"]")
 SOURCE = re.compile(r"\bsource\(\s*['\"]([^'\"]+)['\"]\s*,\s*['\"]([^'\"]+)['\"]")
@@ -36,7 +37,7 @@ def listing(project: Project) -> dict:
         found.append({
             "id": models.current_id(project, f"model.{project.config.get('name')}.{recipe['model']['name']}"),
             "name": recipe["model"]["name"],
-            "source": " and ".join(label(s) for s in _sources(recipe["model"])),
+            "source": _listed([label(s) for s in _sources(recipe["model"])]),
             "problem": difference(project, recipe),
             "used_by": _users(parents, name),
             "other_version": _kept_kind(project, name),
@@ -50,10 +51,12 @@ def choices(project: Project, name: str) -> dict:
     # Going through Model fills in choices that didn't exist when an older model was saved.
     model = Model.model_validate(_editable(project, name)["model"]).model_dump(exclude={"editing"})
     join = model.get("join")
+    more = [{**link, "source": models.current_id(project, link["source"])} for link in model["more"]]
     return {
         **model,
         "source": models.current_id(project, model["source"]),
         "join": {**join, "source": models.current_id(project, join["source"])} if join else None,
+        "more": more,
     }
 
 
@@ -182,7 +185,11 @@ def settings_file(project: Project, name: str) -> Path:
 
 
 def _sources(model: dict) -> list[str]:
-    return [model["source"]] + ([model["join"]["source"]] if model.get("join") else [])
+    return [model["source"], *([model["join"]["source"]] if model.get("join") else []), *(link["source"] for link in model.get("more") or [])]
+
+
+def _listed(names: list[str]) -> str:
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
 
 
 def _recipe_file(project: Project, name: str) -> Path:
@@ -205,8 +212,8 @@ def _version(model: Model, sql: str, about: About) -> dict:
     texts = {"sql": sql, "yml": models.yml(model, about)}
     texts = {kind: text for kind, text in texts.items() if text}
     return {"texts": texts, "recipe": {
-        "version": VERSION,
-        "model": model.model_dump(exclude={"editing"}),
+        "version": MORE_TABLES if model.more else VERSION,
+        "model": model.model_dump(exclude={"editing"} if model.more else {"editing", "more"}),
         **({"about": about.model_dump()} if about != About() else {}),
         "files": {kind: _fingerprint(text) for kind, text in texts.items()},
     }}
@@ -235,7 +242,7 @@ def _valid(recipe, name: str) -> bool:
     try:
         model = Model.model_validate(recipe["model"])
         about(recipe)
-        return (recipe["version"] == VERSION and isinstance(recipe["files"], dict) and "sql" in recipe["files"]
+        return (recipe["version"] == (MORE_TABLES if model.more else VERSION) and isinstance(recipe["files"], dict) and "sql" in recipe["files"]
                 and bool(NAME.fullmatch(model.name)) and model.name.lower() == name.lower())
     except (KeyError, TypeError, ValidationError):
         return False

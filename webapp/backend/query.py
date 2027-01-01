@@ -137,7 +137,12 @@ class Query:
             self.available["total"][calc.id] = self._type(calc)
         names = {table: node.get("table", node["name"]) for table, node in nodes.items()}
         if len({name.lower() for name in names.values()}) < len(names):  # such as sales.orders and a model called orders
-            names["join"] += "_2"
+            taken = set()
+            for table, name in names.items():
+                number = 2
+                while names[table].lower() in taken:
+                    names[table], number = f"{name}_{number}", number + 1
+                taken.add(names[table].lower())
         self.names = {table: quote(name) for table, name in names.items()}
         self.refs = {table: node.get("ref") or "{{ ref('" + node["name"] + "') }}" for table, node in nodes.items()}
         self.relations = {table: node["relation_name"] for table, node in nodes.items()}
@@ -159,7 +164,7 @@ class Query:
         )
 
     def _plain(self, table: str, name: str) -> str:
-        return f"{self.names[table]}.{quote(name)}" if self.model.join else quote(name)
+        return f"{self.names[table]}.{quote(name)}" if self.model.links else quote(name)
 
     def _column(self, table: str, name: str) -> str:
         if table == "shown":
@@ -285,11 +290,12 @@ class Query:
     def _title(self, item) -> str:
         return self.calculations[item.column].name if item.table == "calc" else item.column
 
-    def _uses_join(self, item) -> bool:
+    def _tables_of(self, item) -> set[str]:
+        """The tables it reads, through any calculations."""
         if item.table != "calc":
-            return item.table == "join"
+            return {item.table} & self.nodes.keys()
         calc = self.calculations[item.column]
-        return any(self._uses_join(used) for used in (calc.rules if calc.kind == "label" else calc.parts))
+        return set().union(*(self._tables_of(used) for used in (calc.rules if calc.kind == "label" else calc.parts)))
 
     def _shown(self, column) -> str:
         plain = None if column.table in {"calc", "total"} else self._plain(column.table, column.source)
@@ -319,24 +325,26 @@ class Query:
             text = f"cast({text} as date)" if column.period == "day" else f"cast(date_trunc('{column.period}', {text}) as date)"
         return text
 
-    def _from(self, tables: dict[str, str], keep: str | None = None) -> str:
-        join = self.model.join
-        if not join:
+    def _from(self, tables: dict[str, str], links: list | None = None) -> str:
+        links = self.model.links if links is None else links
+        if not self.model.links:
             return f"\nfrom {tables['main']}"
-        keys = self._column("main", join.left), self._column("join", join.right)
-        text = [self.available[t].get(k) == "VARCHAR" for t, k in (("main", join.left), ("join", join.right))]
-        if text[0] != text[1]:  # compare as text, so "abc" in one table can't stop the build
-            keys = tuple(f"cast({key} as varchar)" for key in keys)
-        return (
-            f"\nfrom {tables['main']} as {self.names['main']}"
-            f"\n{'left' if (keep or join.keep) == 'all' else 'inner'} join {tables['join']} as {self.names['join']}"
-            f"\n    on {keys[0]} = {keys[1]}"
-        )
+        text = f"\nfrom {tables['main']} as {self.names['main']}"
+        for link in links:
+            keys = self._column(link.to, link.left), self._column(link.id, link.right)
+            texts = [self.available[t].get(k) == "VARCHAR" for t, k in ((link.to, link.left), (link.id, link.right))]
+            if texts[0] != texts[1]:  # compare as text, so "abc" in one table can't stop the build
+                keys = tuple(f"cast({key} as varchar)" for key in keys)
+            text += (
+                f"\n{'left' if link.keep == 'all' else 'inner'} join {tables[link.id]} as {self.names[link.id]}"
+                f"\n    on {keys[0]} = {keys[1]}"
+            )
+        return text
 
-    def _where(self, only: str | None = None) -> str:
-        """With `only`, just the filters that don't need the second table."""
+    def _where(self, among: set[str] | None = None) -> str:
+        """With `among`, just the filters that need no other tables than those."""
         tests = [condition(f, self._column(f.table, f.column), self.available[f.table][f.column], self._title(f))
-                 for f in self.model.filters if only is None or not self._uses_join(f)]
+                 for f in self.model.filters if among is None or self._tables_of(f) <= among]
         return "\nwhere " + "\n    and ".join(tests) if tests else ""
 
     # --- what the preview reports ---
@@ -350,21 +358,31 @@ class Query:
         after = connection.execute(f"select count(*) from ({self.preview_sql()}\n)").fetchone()[0]
         return {"before": self.filter_effect(connection)["after"], "after": after}
 
-    def join_effect(self, connection) -> dict:
-        """How many main rows the join leaves out, leaves blank or repeats, among those that pass the filters."""
-        numbered = {**self.relations, "main": f"(select *, row_number() over () as {ROW} from {self.relations['main']})"}
-        row, key = f"{self.names['main']}.{ROW}", self._column("join", self.model.join.right)
-        result, repeated, extra, blank = connection.execute(f"""
-            with found as (select {row} as main_row, {key} is null as no_match {self._from(numbered)} {self._where()}),
-                per_row as (select count(*) as n, bool_or(no_match) as no_match from found group by main_row)
-            select coalesce(sum(n), 0), count(*) filter (n > 1), coalesce(sum(n - 1), 0), count(*) filter (no_match)
-            from per_row""").fetchone()
-        main = f"\nfrom {self.relations['main']} as {self.names['main']}"
-        rows = connection.execute("select count(*)" + main + self._where("main")).fetchone()[0]
-        matched = connection.execute(
-            f"select count(distinct {row})" + self._from(numbered, "matching") + self._where("main")).fetchone()[0]
-        return {
-            "main": self.nodes["main"]["name"], "other": self.nodes["join"]["name"], "keep": self.model.join.keep,
-            "rows": rows, "matched": matched, "unmatched": blank if self.model.join.keep == "all" else rows - matched,
-            "repeated": repeated, "extra": int(extra), "result": int(result),
-        }
+    def join_effects(self, connection) -> list[dict]:
+        """For each added table, how many of the rows so far it leaves out, leaves blank or repeats.
+
+        Each step has the filters that only need the tables up to there.
+        """
+        numbered = {table: f"(select *, row_number() over () as {ROW} from {relation})" for table, relation in self.relations.items()}
+        links, effects = self.model.links, []
+        for at, link in enumerate(links):
+            before, after = links[:at], links[:at + 1]
+            known = {"main", *(x.id for x in before)}
+            # A row so far is one combination of rows from the tables before this one.
+            so_far = ", ".join(f"{self.names[t]}.{ROW}" for t in ["main", *(x.id for x in before)])
+            result, repeated, extra, blank = connection.execute(f"""
+                with found as (select row({so_far}) as so_far, {self.names[link.id]}.{ROW} is null as no_match
+                        {self._from(numbered, after)} {self._where(known | {link.id})}),
+                    per_row as (select count(*) as n, bool_or(no_match) as no_match from found group by so_far)
+                select coalesce(sum(n), 0), count(*) filter (n > 1), coalesce(sum(n - 1), 0), count(*) filter (no_match)
+                from per_row""").fetchall()[0]
+            rows = connection.execute("select count(*)" + self._from(self.relations, before) + self._where(known)).fetchall()[0][0]
+            matching = [*before, link.model_copy(update={"keep": "matching"})]
+            matched = connection.execute(
+                f"select count(*) from (select distinct {so_far}" + self._from(numbered, matching) + self._where(known) + "\n)").fetchall()[0][0]
+            effects.append({
+                "main": self.nodes["main"]["name"], "other": self.nodes[link.id]["name"], "keep": link.keep,
+                "rows": rows, "matched": matched, "unmatched": blank if link.keep == "all" else rows - matched,
+                "repeated": repeated, "extra": int(extra), "result": int(result),
+            })
+        return effects

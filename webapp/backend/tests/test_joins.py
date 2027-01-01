@@ -45,7 +45,7 @@ def test_preview_counts_and_build_agree(app, keep, rows, result):
     shown = app.http.post("/api/models/preview", json=joined(keep)).json()
     order = lambda found: sorted(found, key=str)
     assert order(shown["rows"]) == order(rows)
-    assert shown["join"] == {"main": "orders", "other": "Order", "keep": keep, "rows": 5, "matched": 3, "unmatched": 2,
+    assert shown["joins"][0] == {"main": "orders", "other": "Order", "keep": keep, "rows": 5, "matched": 3, "unmatched": 2,
                              "repeated": 1, "extra": 1, "result": result}
     assert app.http.post("/api/models", json=joined(keep)).status_code == 201
     run = app.build()
@@ -56,7 +56,7 @@ def test_preview_counts_and_build_agree(app, keep, rows, result):
 def test_text_matched_with_numbers_builds(app):
     model = joined(left="code", right="num")
     shown = app.http.post("/api/models/preview", json=model).json()
-    assert shown["join"]["unmatched"] == 3 and "cast(orders.code as varchar)" in shown["sql"]
+    assert shown["joins"][0]["unmatched"] == 3 and "cast(orders.code as varchar)" in shown["sql"]
     assert app.http.post("/api/models", json=model).status_code == 201
     assert (app.root / "models" / "both.sql").read_text("utf-8") == shown["sql"]
     assert app.build()["ok"]
@@ -109,3 +109,96 @@ def test_models_saved_before_joins_still_open(app):
     path.write_text(json.dumps(recipe), "utf-8")
     choices = app.http.get("/api/models/old").json()
     assert choices["join"] is None and choices["columns"][0]["table"] == "main"
+
+
+LINES = {
+    "lines": "id,order_id,item,amount\n1,1,a,10\n2,1,b,20\n3,2,a,5\n4,3,c,7\n5,9,a,100\n",
+    "buys": "id,buyer\n1,10\n2,11\n3,12\n",
+    "buyers": "id,name,region\n10,Ana,1\n11,Ben,2\n12,Cy,\n",
+    "regions": "id,region\n1,North\n2,South\n2,South again\n",
+    "items": "item,cost\na,1\nb,2\n",
+}
+
+
+@pytest.fixture(scope="module")
+def chain(tmp_path_factory):
+    app = Studio(tmp_path_factory.mktemp("chain"))
+    for name, text in LINES.items():
+        app.write(f"seeds/{name}.csv", text)
+    assert app.build()["ok"]
+    return app
+
+
+def link(table, name, left, right="id", to="main", keep="all"):
+    return {"id": table, "source": f"seed.studio.{name}", "to": to, "left": left, "right": right, "keep": keep}
+
+
+def several(name="chained", keep="all", **change):
+    first = link("join", "buys", "order_id", keep=keep)
+    return {
+        "source": "seed.studio.lines", "name": name,
+        "join": {k: v for k, v in first.items() if k not in {"id", "to"}},
+        "more": [link("join2", "buyers", "buyer", to="join"), link("join3", "regions", "region", to="join2"),
+                 link("join4", "items", "item", "item")],
+        "columns": [{"source": "id", "name": "id"}, {"table": "join2", "source": "name", "name": "name"},
+                    {"table": "join3", "source": "region", "name": "region"}, {"table": "calc", "source": "c1", "name": "profit"}],
+        "calculations": [{"id": "c1", "name": "profit", "kind": "maths", "op": "subtract",
+                          "parts": [{"column": "amount"}, {"table": "join4", "column": "cost"}]}],
+        **change,
+    }
+
+
+def test_several_tables_match_through_each_other(chain):
+    shown = chain.http.post("/api/models/preview", json=several()).json()
+    want = [[1, "Ana", "North", 9], [2, "Ana", "North", 18], [3, "Ben", "South", 4], [3, "Ben", "South again", 4],
+            [4, "Cy", None, None], [5, None, None, 99]]
+    assert sorted(shown["rows"], key=str) == sorted(want, key=str)
+    steps = [[j[k] for k in ("other", "rows", "matched", "unmatched", "repeated", "extra", "result")] for j in shown["joins"]]
+    assert steps == [["buys", 5, 4, 1, 0, 0, 5], ["buyers", 5, 4, 1, 0, 0, 5], ["regions", 5, 3, 2, 1, 1, 6], ["items", 6, 5, 1, 0, 0, 6]]
+    assert chain.http.post("/api/models", json=several()).status_code == 201
+    run = chain.build()
+    assert run["ok"] and sorted(chain.http.get("/api/preview/model.studio.chained").json()["rows"], key=str) == sorted(want, key=str)
+    # Opening it and saving it again changes nothing.
+    choices = chain.http.get("/api/models/chained").json()
+    before = (chain.root / "models/chained.sql").read_bytes()
+    assert chain.http.put("/api/models/chained", json=choices).status_code == 200
+    assert (chain.root / "models/chained.sql").read_bytes() == before
+    listed = {m["name"]: m for m in chain.http.get("/api/models").json()["models"]}
+    assert listed["chained"]["source"] == "lines, buys, buyers, regions and items"
+    used = chain.http.post("/api/models", json={"source": "seed.studio.buys", "name": "b2", "columns": [{"source": "id", "name": "id"}]})
+    assert used.status_code == 201
+
+
+def test_rows_left_out_and_filters_at_each_step(chain):
+    body = several("steps", keep="matching", filters=[{"table": "join2", "column": "name", "op": "is_not", "value": "Cy"}, {"column": "item", "op": "is", "value": "a"}])
+    shown = chain.http.post("/api/models/preview", json=body).json()
+    assert sorted(r[0] for r in shown["rows"]) == [1, 3, 3]
+    steps = [[j[k] for k in ("rows", "unmatched", "extra", "result")] for j in shown["joins"]]
+    assert steps == [[3, 1, 0, 2], [2, 0, 0, 2], [2, 0, 1, 3], [3, 0, 0, 3]]
+    assert shown["filters"] == {"before": 5, "after": 3}
+
+
+def test_saved_format_changes_only_with_more_tables(chain):
+    import json
+    two = several("two", more=[], columns=[{"source": "id", "name": "id"}], calculations=[])
+    assert chain.http.post("/api/models", json=two).status_code == 201
+    assert chain.http.post("/api/models", json=several("many")).status_code == 201
+    recipes = {n: json.loads((chain.root / f"dbt_studio/{n}.json").read_text("utf-8")) for n in ("two", "many")}
+    assert recipes["two"]["version"] == 1 and "more" not in recipes["two"]["model"]
+    assert recipes["many"]["version"] == 2 and len(recipes["many"]["model"]["more"]) == 3
+    # The first added table can go while others stay.
+    body = several("rest", join=None, more=[link("join2", "items", "item", "item")], columns=[{"table": "join2", "source": "cost", "name": "cost"}], calculations=[])
+    assert chain.http.post("/api/models", json=body).status_code == 201
+    assert chain.http.get("/api/models/rest").json()["join"] is None
+
+
+@pytest.mark.parametrize("more, words", [
+    ([link("join2", "buyers", "buyer", to="join3")], "couldn't be read"),
+    ([link("join2", "buyers", "buyer", to="join"), link("join2", "items", "item", "item")], "couldn't be read"),
+    ([link("join2", "buyers", "buyer")], "Choose the column to match"),
+    ([link("join2", "buys", "order_id")], "already in this model"),
+    ([link(f"join{n}", "items", "item", "item") for n in range(2, 7)], "up to 6 tables"),
+])
+def test_bad_links_are_explained(chain, more, words):
+    answer = chain.http.post("/api/models", json=several("bad", more=more))
+    assert answer.status_code == 400 and words in answer.json()["detail"], answer.json()

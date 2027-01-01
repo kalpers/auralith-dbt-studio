@@ -15,7 +15,7 @@ whenever `main` changes.
   in plain English.
 - **Start from Postgres tables** as well. They're copied to your computer, and the database is only read.
 - **Tidy** a table: choose and rename columns, trim spaces and change capitals.
-- **Combine** two tables, **filter** rows, and **summarize** with groups and totals.
+- **Combine** up to six tables, **filter** rows, and **summarize** with groups and totals.
 - **Check** the data for blanks, duplicates and unexpected values, and see the rows that fail.
 - **See how tables connect**, from the uploaded files to the finished tables.
 - **Download** any finished table for Excel or as CSV.

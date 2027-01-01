@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { api, createModel, deleteModel, previewModel, swapModel, updateModel } from './api.js'
 import Calculations, { resultKind, uses } from './Calculations.jsx'
 import Filters from './Filters.jsx'
+import Tables, { MOST_ADDED } from './Tables.jsx'
 import ModelList from './ModelList.jsx'
 import TableView, { Rows } from './TableView.jsx'
 
@@ -18,7 +19,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
   const [source, setSource] = useState('')
   const [name, setName] = useState('')
   const [columns, setColumns] = useState([])
-  const [join, setJoin] = useState(null) // { source, left, right, keep }
+  const [links, setLinks] = useState([]) // the tables added to it: { id, source, to, left, right, keep }
   const [calcs, setCalcs] = useState([]) // each has a column too, with table "calc" and its ID as the source
   const [totals, setTotals] = useState([]) // the same, worked out from a summary's totals, with table "total"
   const lastId = useRef(0) // never used twice, or a new one would take over an old one's description
@@ -75,8 +76,10 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
         : { ...c, keep: false }
     })
     const main = await restore(choices.source, 'main')
-    const other = choices.join ? await restore(choices.join.source, 'join') : []
-    const present = [...main, ...other]
+    const added = [...(choices.join ? [{ id: 'join', to: 'main', ...choices.join }] : []), ...choices.more]
+    const others = []
+    for (const link of added) others.push(...await restore(link.source, link.id))
+    const present = [...main, ...others]
     const both = [...choices.calculations, ...choices.totals]
     const kept = []
     for (const calc of both) {
@@ -88,7 +91,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
       const column = calcColumn(calc, own)
       present.push(before ? { ...column, ...before, accepted: before.accepted !== null, values: (before.accepted ?? []).join('\n') } : { ...column, keep: false })
     }
-    choose(choices.source, present, choices.join)
+    choose(choices.source, present, added)
     setCalcs(choices.calculations.filter((c) => kept.includes(c)))
     setTotals(choices.totals.filter((c) => kept.includes(c)))
     lastId.current = Math.max(0, ...both.map((c) => Number(c.id.slice(1)) || 0))
@@ -131,10 +134,10 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     onChanged()
   })
 
-  function choose(id, found = [], joined = null) {
+  function choose(id, found = [], added = []) {
     setSource(id)
     setColumns(found)
-    setJoin(joined)
+    setLinks(added)
     setCalcs([])
     setTotals([])
     setFilters([])
@@ -146,36 +149,47 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
   const load = async (id, table) =>
     (await api(`/sources/${encodeURIComponent(id)}`)).map((c) => ({ ...BLANK, ...c, tidy: c.name, table }))
 
-  const combine = (id) => attempt(async () => {
-    // Calculations that use the other table go with it, and so do those that use them.
-    const stay = []
-    const remains = (table, source) => ['main', 'count'].includes(table) || (table !== 'join' && stay.some((c) => c.id === source))
-    for (const calc of [...calcs, ...totals]) if (uses(calc).every((u) => remains(u.table, u.column))) stay.push(calc)
-    const main = columns.filter((c) => c.table === 'main')
-    const worked = columns.filter((c) => ['calc', 'total'].includes(c.table) && remains(c.table, c.source))
-    setPreview(null)
-    setJoin(null)
-    setCalcs(calcs.filter((c) => stay.includes(c)))
-    setTotals(totals.filter((c) => stay.includes(c)))
-    setFilters(filters.filter((f) => remains(f.table, f.column)))
-    setColumns([...main, ...worked])
-    const left = [...calcs, ...totals].filter((c) => !stay.includes(c)).map((c) => c.name || 'one without a name')
-    if (left.length) setMessage({ kind: 'warn', text: `Removed the calculations that used the other table: ${left.join(', ')}.` })
-    if (!id) return
+  const addTable = (id) => attempt(async () => {
+    const free = ['join', 'join2', 'join3', 'join4', 'join5', 'join6'].filter((n) => !links.some((l) => l.id === n))
+    const table = links.length ? free.find((n) => n !== 'join') : 'join' // only the first one to be added has that name
     const other = shortName(id)
-    const found = await load(id, 'join')
-    const match = guessMatch(main, found, other)
-    const taken = new Set([...main, ...worked].map((c) => c.name.toLowerCase()))
-    setJoin({ source: id, ...match, keep: 'all' })
-    setColumns([...main, ...found.map((c) => {
+    const found = await load(id, table)
+    const match = guessMatch(columns.filter(fromTable), found, other)
+    const taken = new Set(columns.map((c) => c.name.toLowerCase()))
+    setPreview(null)
+    setLinks([...links, { id: table, source: id, ...match, keep: 'all' }])
+    const added = found.map((c) => {
       const base = taken.has(c.name.toLowerCase()) ? `${other.toLowerCase()}_${c.name}` : c.name
       let unique = base
       for (let n = 2; taken.has(unique.toLowerCase()); n++) unique = `${base}_${n}`
       taken.add(unique.toLowerCase())
-      // The matching column would only repeat the one in the first table.
+      // The matching column would only repeat the one in the other table.
       return { ...c, name: unique, tidy: unique, keep: !summary && c.source !== match.right }
-    }), ...worked])
+    })
+    setColumns([...columns.filter(fromTable), ...added, ...columns.filter((c) => !fromTable(c))])
   })
+
+  function removeTable(link) {
+    const through = links.filter((l) => l.to === link.id).map((l) => tableName(l.source))
+    if (through.length) {
+      setMessage({ kind: 'warn', text: `${through.join(' and ')} ${through.length === 1 ? 'is' : 'are'} matched through ${tableName(link.source)}, so it can't be removed yet.` })
+      return
+    }
+    // Calculations that use the table go with it, and so do those that use them.
+    const stay = []
+    const remains = (table, source) => table !== link.id && (!['calc', 'total'].includes(table) || stay.some((c) => c.id === source))
+    for (const calc of [...calcs, ...totals]) if (uses(calc).every((u) => remains(u.table, u.column))) stay.push(calc)
+    const lost = filters.filter((f) => !remains(f.table, f.column)).length
+    const gone = [...calcs, ...totals].filter((c) => !stay.includes(c)).map((c) => c.name || 'one without a name')
+    setPreview(null)
+    setLinks(links.filter((l) => l !== link))
+    setCalcs(calcs.filter((c) => stay.includes(c)))
+    setTotals(totals.filter((c) => stay.includes(c)))
+    setFilters(filters.filter((f) => remains(f.table, f.column)))
+    setColumns(columns.filter((c) => remains(c.table, c.source)))
+    const parts = [gone.length && `the calculations ${gone.join(', ')}`, lost && `${lost} ${lost === 1 ? 'filter' : 'filters'}`].filter(Boolean)
+    setMessage(parts.length ? { kind: 'warn', text: `Also removed ${parts.join(' and ')}, which used ${tableName(link.source)}.` } : null)
+  }
 
   function summarize(on) {
     setSummary(on)
@@ -190,10 +204,11 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
   const tableName = (id) => tables.find((t) => t.id === id)?.name ?? ''
   // Fit to use in a new name: sales.order lines becomes order_lines.
   const shortName = (id) => tableName(id).split('.').pop().replace(/\W+/g, '_')
-  const changeJoin = (values) => { setJoin({ ...join, ...values }); setPreview(null) }
+  const changeLink = (link, values) => { setLinks(links.map((l) => (l === link ? { ...l, ...values } : l))); setPreview(null) }
+  const sourceOf = (table) => (table === 'main' ? source : links.find((l) => l.id === table)?.source)
 
   const title = (c) => (['calc', 'total'].includes(c.table) ? c.tidy || 'Calculation without a name' : c.source)
-  const label = (c) => (c.table === 'join' ? `${tableName(join.source)}: ${c.source}` : title(c))
+  const label = (c) => (fromTable(c) && c.table !== 'main' ? `${tableName(sourceOf(c.table))}: ${c.source}` : title(c))
 
   function changeCalcs(own, changed) {
     setMessage(null)
@@ -246,7 +261,8 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
   const model = () => ({
     source,
     editing: editing !== null,
-    join,
+    join: links.find((l) => l.id === 'join') ?? null,
+    more: links.filter((l) => l.id !== 'join'),
     calculations: calcs.map((c) => ({ ...c, name: c.name.trim() })),
     totals: totals.map((c) => ({ ...c, name: c.name.trim() })),
     filters: filters.map(({ table, column, op, value }) => ({ table, column, op, value })),
@@ -274,7 +290,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
   })
 
   const tabs = [
-    ['tables', 'Tables', join ? 2 : 1],
+    ['tables', 'Tables', links.length + 1],
     ['columns', 'Columns', columns.filter((c) => c.keep).length + (countName === null ? 0 : 1)],
     ['calculations', 'Calculations', calcs.length + totals.length],
     ['filters', 'Filters', filters.length],
@@ -287,7 +303,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
       <section className={viewing ? 'fill split even' : ''}>
         <div className="pane">
         <h2>Models</h2>
-        <p className="muted">Make a tidied copy of a table, or combine two: pick columns, clean them up and add checks.</p>
+        <p className="muted">Make a tidied copy of a table, or combine several: pick columns, clean them up and add checks.</p>
         <button disabled={blocked} onClick={open}>New model</button>
         {note}
         {saved && <ModelList saved={saved} disabled={blocked} viewing={viewing?.id} onView={view} onEdit={edit} onDelete={remove} onSwap={swap} />}
@@ -330,38 +346,11 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
                 )}
               </div>
               {source && (
-                <div className="fields">
-                  <label className="field">
-                    Combine with
-                    <select value={join?.source ?? ''} onChange={(e) => combine(e.target.value)}>
-                      <option value="">No other table</option>
-                      {tables.filter((t) => t.id !== source).map((t) => <option key={t.id} value={t.id}>{t.name} ({t.type})</option>)}
-                    </select>
-                  </label>
-                </div>
-              )}
-              {join && (
-                <>
-                  <p className="muted">Choose the column that holds the same thing in both tables, such as a customer number.</p>
-                  <div className="fields">
-                    {[['left', 'main', source], ['right', 'join', join.source]].map(([side, table, id]) => (
-                      <label className="field" key={side}>
-                        {side === 'left' ? 'Match' : 'with'} {tableName(id)}
-                        <select value={join[side]} onChange={(e) => changeJoin({ [side]: e.target.value })}>
-                          <option value="">Choose a column</option>
-                          {columns.filter((c) => c.table === table).map((c) => <option key={c.source}>{c.source}</option>)}
-                        </select>
-                      </label>
-                    ))}
-                  </div>
-                  <label className="field">
-                    Rows in {tableName(source)} without a match
-                    <select value={join.keep} onChange={(e) => changeJoin({ keep: e.target.value })}>
-                      <option value="all">Keep them, with blanks</option>
-                      <option value="matching">Leave them out</option>
-                    </select>
-                  </label>
-                </>
+                <Tables
+                  links={links} columns={columns.filter(fromTable)} name={tableName} sourceOf={sourceOf}
+                  choices={links.length < MOST_ADDED ? tables.filter((t) => t.id !== source && !links.some((l) => l.source === t.id)) : null}
+                  onAdd={addTable} onChange={changeLink} onRemove={removeTable}
+                />
               )}
             </>
           )}
@@ -400,10 +389,10 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
                 <tbody>
                   {columns.map((c, i) => (
                     <Fragment key={`${c.table} ${c.source}`}>
-                      {(join || ['calc', 'total'].includes(c.table)) && (i === 0 || columns[i - 1].table !== c.table) && (
-                        <tr><th scope="rowgroup" colSpan="4" className="table-name">{{ calc: 'Calculated', total: 'Calculated from the totals' }[c.table] ?? `From ${tableName(c.table === 'main' ? source : join.source)}`}</th></tr>
+                      {(links.length > 0 || ['calc', 'total'].includes(c.table)) && (i === 0 || columns[i - 1].table !== c.table) && (
+                        <tr><th scope="rowgroup" colSpan="4" className="table-name">{{ calc: 'Calculated', total: 'Calculated from the totals' }[c.table] ?? `From ${tableName(sourceOf(c.table))}`}</th></tr>
                       )}
-                      <ColumnChoices column={c} summary={summary} title={title(c)} label={c.table === 'join' ? `${tableName(join.source)} ${c.source}` : title(c)} onChange={(values) => change(i, values)} />
+                      <ColumnChoices column={c} summary={summary} title={title(c)} label={label(c).replace(': ', ' ')} onChange={(values) => change(i, values)} />
                     </Fragment>
                   ))}
                 </tbody>
@@ -442,10 +431,10 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
             {!preview && <p className="muted">{busy ? 'Getting the rows…' : 'Click “Preview” to see the rows and check your choices here.'}</p>}
             {preview && (
               <>
-          {preview.join && <JoinEffect join={preview.join} summary={preview.summary} filtered={preview.filters} />}
+          <JoinEffects joins={preview.joins} summary={preview.summary} filtered={preview.filters} />
           {preview.filters && (
             <p className={preview.filters.after ? '' : 'warn'}>
-              The filters keep {preview.filters.after.toLocaleString()} of {preview.filters.before.toLocaleString()}{preview.join ? ' combined' : ''} rows.
+              The filters keep {preview.filters.after.toLocaleString()} of {preview.filters.before.toLocaleString()}{preview.joins.length ? ' combined' : ''} rows.
               {preview.filters.after ? '' : ' Check the values you entered.'}
             </p>
           )}
@@ -485,21 +474,47 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
 
 const calcColumn = (calc, own) => ({ ...BLANK, table: own, source: calc.id, name: calc.name, tidy: calc.name, text: false, kind: resultKind(calc) })
 
+// A column of one of the tables, and not one worked out here.
+const fromTable = (c) => !['calc', 'total'].includes(c.table)
+
 // Suggest only an obvious match: the same name, or customer_id with the id of customers.
-function guessMatch(main, other, name) {
-  const same = main.find((m) => m.name !== 'id' && other.some((o) => o.name === m.name))
-  if (same) return { left: same.source, right: other.find((o) => o.name === same.name).source }
-  const id = other.find((o) => o.name === 'id')
+// Any table already in the model can hold it. Columns that look like keys come first.
+function guessMatch(before, other, name) {
+  const plain = (c) => c.source.toLowerCase().replace(/\W+/g, '_')
   const table = name.toLowerCase()
-  const link = id && main.find((m) => /._id$/.test(m.name) && new RegExp(`(^|_)${m.name.slice(0, -3)}(s|es)?(_|$)`).test(table))
-  return link ? { left: link.source, right: id.source } : { left: '', right: '' }
+  const found = (m, o) => ({ to: m.table, left: m.source, right: o.source })
+  const same = (m) => plain(m) !== 'id' && other.find((o) => plain(o) === plain(m))
+  const key = before.find((m) => /(_id|_key|_code|sku)$/.test(plain(m)) && same(m))
+  if (key) return found(key, same(key))
+  const id = other.find((o) => plain(o) === 'id')
+  const link = id && before.find((m) => /._id$/.test(plain(m)) && new RegExp(`(^|_)${plain(m).slice(0, -3)}(s|es)?(_|$)`).test(table))
+  if (link) return found(link, id)
+  // With several tables, a shared name such as "status" says too little.
+  const shared = before.every((m) => m.table === 'main') && before.find(same)
+  return shared ? found(shared, same(shared)) : { to: 'main', left: '', right: '' }
 }
 
-function JoinEffect({ join: j, summary, filtered }) {
+const matchesOnce = (j) => j.rows > 0 && j.matched === j.rows && !j.repeated
+
+// With several tables, only those with something to look at are described one by one.
+function JoinEffects({ joins, summary, filtered }) {
+  if (joins.length < 2) return joins.map((j) => <JoinEffect key={j.other} join={j} summary={summary} filtered={filtered} />)
+  const fine = joins.filter(matchesOnce).map((j) => j.other)
+  return (
+    <>
+      {joins.map((j, i) => !matchesOnce(j) && <JoinEffect key={j.other} join={j} step={i + 1} summary={summary} filtered={filtered} />)}
+      {fine.length > 0 && <p className="good">{fine.length === joins.length ? 'Every row matches exactly once in each table.' : `Every row matches exactly once in ${fine.join(', ')}.`}</p>}
+    </>
+  )
+}
+
+function JoinEffect({ join: j, step, summary, filtered }) {
   const rows = (n, one = 'row', many = 'rows') => `${n.toLocaleString()} ${n === 1 ? one : many}`
   return (
     <>
-      <p>{j.main} has {rows(j.rows)}{filtered ? ' after filtering' : ''}. {summary ? 'Combined, that makes' : 'The result has'} {rows(j.result)}.</p>
+      {step
+        ? <p><strong>{j.other}</strong></p>
+        : <p>{j.main} has {rows(j.rows)}{filtered ? ' after filtering' : ''}. {summary ? 'Combined, that makes' : 'The result has'} {rows(j.result)}.</p>}
       {j.rows > 0 && !j.matched && (
         <p className="warn">Nothing matches. Check that you chose the right column in each table.</p>
       )}
@@ -511,10 +526,10 @@ function JoinEffect({ join: j, summary, filtered }) {
       {j.repeated > 0 && (
         <p className="warn">
           {rows(j.repeated, 'row matches', 'rows match')} more than one row in {j.other}, which adds {rows(j.extra, 'extra row', 'extra rows')}.
-          {summary ? `Totals and counts of ${j.main} will be too high.` : 'Totals would count the repeated rows more than once.'}
+          {summary ? ` Totals and counts of ${step > 1 ? 'the tables before it' : j.main} will be too high.` : ' Totals would count the repeated rows more than once.'}
         </p>
       )}
-      {j.rows > 0 && j.matched === j.rows && !j.repeated && <p className="good">Every row matches exactly once.</p>}
+      {matchesOnce(j) && <p className="good">Every row matches exactly once.</p>}
     </>
   )
 }
