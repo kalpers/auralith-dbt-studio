@@ -80,6 +80,9 @@ Tests of building in Postgres also need dbt Core, which the page can install.
   `dbt_project.yml` are included. What was sent is remembered in `.studio/published.json`.
 - "Get latest" moves this folder forward to GitHub's main branch. It keeps files changed here since they were published,
   and does nothing at all if the same file changed in both places, or if there are staged changes or unpushed commits.
+- The top of "Publish" compares this folder with GitHub each time it's opened or returned to. That only reads, and never
+  opens a window to sign in. "Switch to main" is offered once the branch's work is merged, with the same checks as "Get
+  latest". A squash merge can't be recognised.
 - There is no login. The server only listens on this computer and refuses other websites.
 - The page's title is in `dbt_studio/title.txt`. Without it, the page shows dbt's project name.
 - `DBT_STUDIO_PROJECT` points it at a different dbt project folder.

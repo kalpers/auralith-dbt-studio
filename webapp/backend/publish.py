@@ -96,6 +96,12 @@ def publish(project: Project, title: str, chosen: list[str], version: str, name:
     return {"branch": branch, "url": url}
 
 
+def waiting(project: Project, git: "Git", commit: str) -> list[str]:
+    """What was published from here and isn't merged yet."""
+    with git.index(commit):
+        return [item["name"] for item in _items(project, _compare(project, git, commit)) if item["state"] == "waiting"]
+
+
 # --- comparing with GitHub ---
 
 def _compare(project: Project, git: "Git", commit: str) -> dict[str, dict]:
@@ -211,15 +217,15 @@ def remember_sent(project: Project, record: dict):
 
 # --- Git ---
 
-def find_remote(git: "Git") -> dict:
+def find_remote(git: "Git", seconds: int = NETWORK_SECONDS) -> dict:
     """GitHub's main branch as it is now. No local branch or bookmark is moved."""
     address = git.run("remote", "get-url", "origin", problem="This project isn't connected to a GitHub repository yet.").strip()
-    listed = git.run("ls-remote", "--symref", "origin", "HEAD", seconds=NETWORK_SECONDS)
+    listed = git.run("ls-remote", "--symref", "origin", "HEAD", seconds=seconds)
     head = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", listed, re.M)
     commit = re.search(r"^([0-9a-f]{40,64})\tHEAD$", listed, re.M)
     if not head or not commit:
         raise ProjectError("The repository on GitHub is empty. Push the project to it once, then you can publish from here.")
-    git.run("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", f"refs/heads/{head[1]}", seconds=NETWORK_SECONDS)
+    git.run("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin", f"refs/heads/{head[1]}", seconds=seconds)
     url = github_url(address)
     name = url.removeprefix("https://github.com/") if url else re.split(r"[\\/]", address.rstrip("/\\"))[-1]
     return {"url": url, "name": name, "branch": head[1], "commit": commit[1]}
@@ -248,11 +254,14 @@ def _remember_name(git: "Git", name: str, email: str):
 
 
 class Git:
-    def __init__(self, project: Project):
+    def __init__(self, project: Project, quiet: bool = False):
+        """With `quiet`, Git fails where it would otherwise open a window to sign in."""
         self.root = project.root
         # Settings from a surrounding Git command would point at the wrong files.
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k.startswith("GIT_CONFIG")}
         self.env.update(GIT_TERMINAL_PROMPT="0", GIT_LITERAL_PATHSPECS="1", LC_ALL="C")
+        if quiet:
+            self.env.update(GCM_INTERACTIVE="never", GIT_ASKPASS="", SSH_ASKPASS_REQUIRE="never")
         top = self.run("rev-parse", "--show-toplevel", problem="This folder isn't connected to GitHub. Projects that were "
                        "downloaded as a ZIP can't be published. Get the project with “git clone” instead.").strip()
         if Path(top).resolve() != self.root:

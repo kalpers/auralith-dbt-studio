@@ -282,10 +282,14 @@ def create_app(root: Path | None = None, dbt: Path | None = None) -> FastAPI:
             raise Busy
         return publish.publish(project, body.title, body.items, body.version, body.name, body.email)
 
+    @app.get("/api/latest")
+    def latest_state():
+        return latest.state(project)
+
     @app.post("/api/latest")
-    def get_latest():
+    def get_latest(switch: bool = False):
         with runner.exclusive():
-            return latest.get_latest(project)
+            return latest.get_latest(project, switch)
 
     dist = WEBAPP / "frontend" / "dist"
     if dist.is_dir():
