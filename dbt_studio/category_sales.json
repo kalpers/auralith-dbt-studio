@@ -14,7 +14,8 @@
         "unique": false,
         "accepted": null,
         "total": "sum",
-        "period": ""
+        "period": "",
+        "decimals": null
       },
       {
         "source": "category",
@@ -26,7 +27,21 @@
         "unique": false,
         "accepted": null,
         "total": "",
-        "period": ""
+        "period": "",
+        "decimals": null
+      },
+      {
+        "source": "t1",
+        "name": "half_total_amount",
+        "table": "total",
+        "trim": false,
+        "case": "",
+        "not_null": false,
+        "unique": false,
+        "accepted": null,
+        "total": "",
+        "period": "",
+        "decimals": null
       }
     ],
     "join": {
@@ -35,6 +50,7 @@
       "right": "sku",
       "keep": "all"
     },
+    "calculations": [],
     "filters": [
       {
         "table": "main",
@@ -44,9 +60,32 @@
       }
     ],
     "summary": true,
-    "count_name": "row_count"
+    "count_name": "row_count",
+    "totals": [
+      {
+        "id": "t1",
+        "name": "half_total_amount",
+        "kind": "maths",
+        "op": "multiply",
+        "parts": [
+          {
+            "table": "main",
+            "column": "amount",
+            "value": ""
+          },
+          {
+            "table": "number",
+            "column": "",
+            "value": ".5"
+          }
+        ],
+        "rules": [],
+        "otherwise": "",
+        "separator": " "
+      }
+    ]
   },
   "files": {
-    "sql": "02be3a021eab20080c0c0e74966db4a3b04505d0cead6e4c5a965999a7626fa4"
+    "sql": "f3db0cd6adbe74f15b926abe18975c5fb2c4b1b2881c02ae7e3d094e37e61792"
   }
 }
