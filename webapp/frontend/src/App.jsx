@@ -124,7 +124,7 @@ export default function App() {
         </div>
 
         <div className="view" hidden={section !== 'publish'}>
-          <Publish changes={changes} onUpdated={changed} running={running} lastBuild={run?.state === 'done' ? run : null} />
+          <Publish active={section === 'publish'} changes={changes} onUpdated={changed} running={running} lastBuild={run?.state === 'done' ? run : null} />
           {project && (project.postgres || project.postgres_build.target) && (
             <PostgresBuild build={project.postgres_build} connection={project.postgres} tables={project.database_tables} run={postgresRun}
               disabled={running} onRun={setPostgresRun} onChanged={changed} />

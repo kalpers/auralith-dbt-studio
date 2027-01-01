@@ -57,7 +57,7 @@ export const saveDescription = (table) => post('/descriptions', table, 'PUT')
 
 export const previewModel = (model) => post('/models/preview', model)
 
-export const getLatest = () => api('/latest', { method: 'POST' })
+export const getLatest = (change = false) => api(`/latest${change ? '?switch=true' : ''}`, { method: 'POST' })
 
 export const publishChanges = (body) => post('/publish', body)
 
