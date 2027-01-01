@@ -30,6 +30,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(null)
   const [editing, setEditing] = useState(null) // the saved model being changed
+  const [tab, setTab] = useState('tables')
   const side = useRef(null)
   const blocked = disabled || busy
 
@@ -57,6 +58,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     if (!found.length) throw new Error('There are no tables to start from yet. Run a build first.')
     choose('')
     setEditing(null)
+    setTab('tables')
     setTables(found)
   })
 
@@ -95,6 +97,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     setCountName(choices.count_name)
     setName(choices.name)
     setEditing(model)
+    setTab('columns')
     setTables(found.filter((t) => t.name !== model.name))
     const titles = new Map(both.map((c) => [c.id, c.name]))
     const dropped = both.filter((c) => !kept.includes(c)).map((c) => c.id)
@@ -102,7 +105,10 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     const gone = [...new Set(missing.map((c) => titles.get(c) ?? c))]
     if (gone.length) {
       setMessage({ kind: 'warn', text: `No longer in the table, so left out: ${gone.join(', ')}.${lost.length ? ' Check the filters.' : ''}` })
+      return
     }
+    // Nothing has changed yet, so what was saved is what the form holds.
+    setPreview(await previewModel({ ...choices, editing: true }))
   })
 
   const remove = (model, dropTable) => attempt(async () => {
@@ -168,6 +174,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     setSummary(on)
     setCountName(on ? 'row_count' : null)
     // Start a summary from nothing: a column left in by accident would stop rows being grouped together.
+    setMessage(totals.length ? { kind: 'warn', text: `Removed the calculations from totals: ${totals.map((c) => c.name || 'one without a name').join(', ')}.` } : null)
     setTotals([])
     setColumns(columns.filter((c) => c.table !== 'total').map((c) => ({ ...c, name: c.tidy ?? c.name, keep: !on, total: '', period: '' })))
     setPreview(null)
@@ -259,6 +266,13 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     onChanged()
   })
 
+  const tabs = [
+    ['tables', 'Tables', join ? 2 : 1],
+    ['columns', 'Columns', columns.filter((c) => c.keep).length + (countName === null ? 0 : 1)],
+    ['calculations', 'Calculations', calcs.length + totals.length],
+    ['filters', 'Filters', filters.length],
+  ]
+
   const note = message && <p className={`notice ${message.kind}`} role="status">{message.text}</p>
 
   if (!tables) {
@@ -279,72 +293,76 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
       {editing?.used_by.length > 0 && (
         <p className="muted">Used by {editing.used_by.join(', ')}. Renaming or removing a column here may break {editing.used_by.length === 1 ? 'it' : 'them'}.</p>
       )}
-      <div className={`split${summary ? ' wide' : ''}`}>
-        <fieldset className="pane" disabled={blocked}>
-        <div className="fields">
-        <label className="field">
-          Start from
-          <select value={source} onChange={(e) => pick(e.target.value)}>
-            <option value="">Choose a table</option>
-            {tables.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.type})</option>)}
-          </select>
-        </label>
-
-        {source && (
-          <>
-            {!editing && (
-              <label className="field">
-                Model name
-                <input type="text" value={name} onChange={(e) => { setName(e.target.value); setPreview(null) }} />
-              </label>
-            )}
-            <label className="field">
-              Combine with
-              <select value={join?.source ?? ''} onChange={(e) => combine(e.target.value)}>
-                <option value="">No other table</option>
-                {tables.filter((t) => t.id !== source).map((t) => <option key={t.id} value={t.id}>{t.name} ({t.type})</option>)}
-              </select>
-            </label>
-          </>
-        )}
-        </div>
-        {source && (
-          <>
-            {join && (
-              <>
-                <p className="muted">Choose the column that holds the same thing in both tables, such as a customer number.</p>
-                <div className="row">
-                  {[['left', 'main', source], ['right', 'join', join.source]].map(([side, table, id]) => (
-                    <label key={side}>
-                      {side === 'left' ? 'Match' : 'with'} {tableName(id)}{' '}
-                      <select value={join[side]} onChange={(e) => changeJoin({ [side]: e.target.value })}>
-                        <option value="">Choose a column</option>
-                        {columns.filter((c) => c.table === table).map((c) => <option key={c.source}>{c.source}</option>)}
-                      </select>
-                    </label>
-                  ))}
-                </div>
+      {source && (
+        <nav className="tabs" aria-label="Parts of the model">
+          {tabs.map(([id, text, count]) => (
+            <button key={id} aria-current={tab === id ? 'true' : undefined} onClick={() => setTab(id)}>{text}{count > 0 && <span> {count}</span>}</button>
+          ))}
+        </nav>
+      )}
+      <div className="split">
+        <fieldset className="pane" disabled={blocked} key={tab}>
+          {tab === 'tables' && (
+            <>
+              <div className="fields">
                 <label className="field">
-                  Rows in {tableName(source)} without a match
-                  <select value={join.keep} onChange={(e) => changeJoin({ keep: e.target.value })}>
-                    <option value="all">Keep them, with blanks</option>
-                    <option value="matching">Leave them out</option>
+                  Start from
+                  <select value={source} onChange={(e) => pick(e.target.value)}>
+                    <option value="">Choose a table</option>
+                    {tables.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.type})</option>)}
                   </select>
                 </label>
-              </>
-            )}
-            <Calculations
-              calcs={calcs} columns={columns.filter((c) => c.table !== 'total')} label={label} nextId={() => `c${++lastId.current}`}
-              onChange={(changed) => changeCalcs('calc', changed)} onRemove={(calc) => removeCalc('calc', calc)}
-            />
-            <Filters
-              filters={filters} columns={columns.filter((c) => c.table !== 'total')} label={label}
-              onChange={(changed) => { setFilters(changed); setPreview(null) }}
-            />
-            <div className="field">
-              <label>
-                <input type="checkbox" checked={summary} onChange={(e) => summarize(e.target.checked)} /> Summarize with totals
-              </label>
+                {source && !editing && (
+                  <label className="field">
+                    Model name
+                    <input type="text" value={name} onChange={(e) => { setName(e.target.value); setPreview(null) }} />
+                  </label>
+                )}
+              </div>
+              {source && (
+                <div className="fields">
+                  <label className="field">
+                    Combine with
+                    <select value={join?.source ?? ''} onChange={(e) => combine(e.target.value)}>
+                      <option value="">No other table</option>
+                      {tables.filter((t) => t.id !== source).map((t) => <option key={t.id} value={t.id}>{t.name} ({t.type})</option>)}
+                    </select>
+                  </label>
+                </div>
+              )}
+              {join && (
+                <>
+                  <p className="muted">Choose the column that holds the same thing in both tables, such as a customer number.</p>
+                  <div className="fields">
+                    {[['left', 'main', source], ['right', 'join', join.source]].map(([side, table, id]) => (
+                      <label className="field" key={side}>
+                        {side === 'left' ? 'Match' : 'with'} {tableName(id)}
+                        <select value={join[side]} onChange={(e) => changeJoin({ [side]: e.target.value })}>
+                          <option value="">Choose a column</option>
+                          {columns.filter((c) => c.table === table).map((c) => <option key={c.source}>{c.source}</option>)}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  <label className="field">
+                    Rows in {tableName(source)} without a match
+                    <select value={join.keep} onChange={(e) => changeJoin({ keep: e.target.value })}>
+                      <option value="all">Keep them, with blanks</option>
+                      <option value="matching">Leave them out</option>
+                    </select>
+                  </label>
+                </>
+              )}
+            </>
+          )}
+          {tab === 'columns' && (
+            <>
+              <div className="row" role="radiogroup" aria-label="Show">
+                <span>Show</span>
+                {[[false, 'Every row'], [true, 'Totals for each group']].map(([on, text]) => (
+                  <label key={text}><input type="radio" name="summary" checked={summary === on} onChange={() => summarize(on)} /> {text}</label>
+                ))}
+              </div>
               {summary && (
                 <>
                   <p className="muted">
@@ -360,45 +378,58 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
                   </div>
                 </>
               )}
-            </div>
-            {summary && (
+              <table className="columns">
+                <thead>
+                  <tr>
+                    <th scope="col">Column</th>
+                    <th scope="col">Name</th>
+                    {summary && <th scope="col">Use it to</th>}
+                    <th scope="col">Clean up and check</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {columns.map((c, i) => (
+                    <Fragment key={`${c.table} ${c.source}`}>
+                      {(join || ['calc', 'total'].includes(c.table)) && (i === 0 || columns[i - 1].table !== c.table) && (
+                        <tr><th scope="rowgroup" colSpan="4" className="table-name">{{ calc: 'Calculated', total: 'Calculated from the totals' }[c.table] ?? `From ${tableName(c.table === 'main' ? source : join.source)}`}</th></tr>
+                      )}
+                      <ColumnChoices column={c} summary={summary} title={title(c)} label={c.table === 'join' ? `${tableName(join.source)} ${c.source}` : title(c)} onChange={(values) => change(i, values)} />
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+          {tab === 'calculations' && (
+            <>
               <Calculations
-                title="Calculate from the totals" own="total" kinds={['maths']}
-                calcs={totals} columns={totalColumns()} label={(c) => (c.table === 'total' ? title(c) : c.name)} nextId={() => `t${++lastId.current}`}
-                onChange={(changed) => changeCalcs('total', changed)} onRemove={(calc) => removeCalc('total', calc)}
+                calcs={calcs} columns={columns.filter((c) => c.table !== 'total')} label={label} nextId={() => `c${++lastId.current}`}
+                onChange={(changed) => changeCalcs('calc', changed)} onRemove={(calc) => removeCalc('calc', calc)}
               >
-                <p className="muted">Such as total profit ÷ total revenue. Tick the totals you need in the list below first.</p>
+                <p className="muted">Work out a new column for each row, such as price × quantity.</p>
               </Calculations>
-            )}
-            <table className="columns">
-              <thead>
-                <tr>
-                  <th scope="col">Column</th>
-                  <th scope="col">Name</th>
-                  {summary && <th scope="col">Use it to</th>}
-                  <th scope="col">Trim spaces</th>
-                  <th scope="col">Letters or decimals</th>
-                  {Object.values(CHECKS).map((text) => <th scope="col" key={text}>{text}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {columns.map((c, i) => (
-                  <Fragment key={`${c.table} ${c.source}`}>
-                    {(join || ['calc', 'total'].includes(c.table)) && (i === 0 || columns[i - 1].table !== c.table) && (
-                      <tr><th scope="rowgroup" colSpan="9" className="table-name">{{ calc: 'Calculated', total: 'Calculated from the totals' }[c.table] ?? `From ${tableName(c.table === 'main' ? source : join.source)}`}</th></tr>
-                    )}
-                    <ColumnChoices column={c} summary={summary} title={title(c)} label={c.table === 'join' ? `${tableName(join.source)} ${c.source}` : title(c)} onChange={(values) => change(i, values)} />
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </>
-        )}
+              {summary && (
+                <Calculations
+                  title="Calculate from the totals" own="total" kinds={['maths']}
+                  calcs={totals} columns={totalColumns()} label={(c) => (c.table === 'total' ? title(c) : c.name)} nextId={() => `t${++lastId.current}`}
+                  onChange={(changed) => changeCalcs('total', changed)} onRemove={(calc) => removeCalc('total', calc)}
+                >
+                  <p className="muted">Such as total profit ÷ total revenue. Tick the totals you need under Columns first.</p>
+                </Calculations>
+              )}
+            </>
+          )}
+          {tab === 'filters' && (
+            <Filters
+              filters={filters} columns={columns.filter((c) => c.table !== 'total')} label={label}
+              onChange={(changed) => { setFilters(changed); setPreview(null) }}
+            />
+          )}
         </fieldset>
         {source && (
           <div className="pane preview" ref={side} role="region" aria-label="Preview">
             <h3>Preview</h3>
-            {!preview && <p className="muted">Click “Preview” to see the rows and check your choices here.</p>}
+            {!preview && <p className="muted">{busy ? 'Getting the rows…' : 'Click “Preview” to see the rows and check your choices here.'}</p>}
             {preview && (
               <>
           {preview.join && <JoinEffect join={preview.join} summary={preview.summary} filtered={preview.filters} />}
@@ -501,15 +532,25 @@ const firstUse = (c) => (c.kind === 'number' && /(^|_)id$/.test(c.tidy) ? '' : U
 
 const canRound = (c, summary) => c.kind === 'number' && !(summary && c.total === 'distinct')
 
+const decimalsText = (n) => (n === 0 ? 'Whole number' : n === 1 ? '1 decimal' : `${n} decimals`)
+
+// What's switched on for a column, so that it shows while the options are closed.
+const chosen = (c, summary) => [
+  c.text && c.trim && 'Trim spaces',
+  c.text && { upper: 'UPPER CASE', lower: 'lower case' }[c.case],
+  canRound(c, summary) && c.decimals !== null && decimalsText(c.decimals),
+  ...Object.entries(CHECKS).map(([key, text]) => c[key] && text),
+].filter(Boolean).join(', ')
+
 function ColumnChoices({ column: c, summary, title, label, onChange }) {
+  const [open, setOpen] = useState(false)
   const tick = (key, text) => (
-    <td key={key}>
-      {c.keep && <input type="checkbox" aria-label={`${label}: ${text}`} checked={c[key]} onChange={(e) => onChange({ [key]: e.target.checked })} />}
-    </td>
+    <label key={key}><input type="checkbox" checked={c[key]} onChange={(e) => onChange({ [key]: e.target.checked })} /> {text}</label>
   )
+  const active = chosen(c, summary)
   return (
     <>
-      <tr className={c.keep ? '' : 'left-out'}>
+      <tr className={`${c.keep ? '' : 'left-out'}${c.keep && open ? ' opened' : ''}`}>
         <th scope="row">
           <label>
             <input type="checkbox" checked={c.keep} onChange={(e) => onChange({ keep: e.target.checked, ...(summary && e.target.checked ? used(c, firstUse(c)) : {}) })} /> {title}
@@ -525,31 +566,49 @@ function ColumnChoices({ column: c, summary, title, label, onChange }) {
             )}
           </td>
         )}
-        {c.text ? tick('trim', 'Trim spaces') : <td />}
         <td>
-          {c.keep && c.text && (
-            <select aria-label={`${label}: Letters`} value={c.case} onChange={(e) => onChange({ case: e.target.value })}>
-              <option value="">As they are</option>
-              <option value="upper">UPPER CASE</option>
-              <option value="lower">lower case</option>
-            </select>
-          )}
-          {c.keep && canRound(c, summary) && (
-            <select aria-label={`${label}: Decimals`} value={c.decimals ?? ''} onChange={(e) => onChange({ decimals: e.target.value === '' ? null : Number(e.target.value) })}>
-              <option value="">As it is</option>
-              {[0, 1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n === 0 ? 'Whole number' : n === 1 ? '1 decimal' : `${n} decimals`}</option>)}
-            </select>
+          {c.keep && (
+            <button className={`options${active ? ' active' : ''}`} aria-expanded={open} aria-label={`${label}: Options${active ? `, ${active}` : ''}`} onClick={() => setOpen(!open)}>
+              {active || 'Options'} <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+            </button>
           )}
         </td>
-        {Object.entries(CHECKS).map(([key, text]) => tick(key, text))}
       </tr>
-      {c.keep && c.accepted && (
+      {c.keep && open && (
         <tr>
-          <td colSpan="9">
-            <label className="field">
-              Allowed values for {title}, one per line
-              <textarea rows="3" value={c.values} onChange={(e) => onChange({ values: e.target.value })} />
-            </label>
+          <td colSpan="4" className="choice-list">
+            <div className="row" role="group" aria-label={`Options for ${label}`}>
+              {c.text && tick('trim', 'Trim spaces')}
+              {c.text && (
+                <label>
+                  Letters{' '}
+                  <select value={c.case} onChange={(e) => onChange({ case: e.target.value })}>
+                    <option value="">As they are</option>
+                    <option value="upper">UPPER CASE</option>
+                    <option value="lower">lower case</option>
+                  </select>
+                </label>
+              )}
+              {canRound(c, summary) && (
+                <label>
+                  Decimals{' '}
+                  <select value={c.decimals ?? ''} onChange={(e) => onChange({ decimals: e.target.value === '' ? null : Number(e.target.value) })}>
+                    <option value="">As it is</option>
+                    {[0, 1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{decimalsText(n)}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+            <div className="row" role="group" aria-label={`Checks for ${label}`}>
+              <span className="muted">Check for</span>
+              {Object.entries(CHECKS).map(([key, text]) => tick(key, text))}
+            </div>
+            {c.accepted && (
+              <label className="field">
+                Allowed values for {title}, one per line
+                <textarea rows="3" value={c.values} onChange={(e) => onChange({ values: e.target.value })} />
+              </label>
+            )}
           </td>
         </tr>
       )}

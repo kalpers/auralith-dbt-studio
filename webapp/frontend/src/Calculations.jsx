@@ -49,7 +49,7 @@ export default function Calculations({ title = 'Calculated columns', own = 'calc
       <div className="row choices">
         {kinds.map((kind) => <button key={kind} onClick={() => add(kind)}>Add {KINDS[kind].toLowerCase()}{own === 'total' && ' on totals'}</button>)}
       </div>
-      {calcs.length > 0 && <p className="muted">Each one can use those above it. Untick a step in the list of columns to leave it out of the result.</p>}
+      {calcs.length > 0 && <p className="muted">Each one can use those above it. Untick a step under Columns to leave it out of the result.</p>}
     </div>
   )
 }

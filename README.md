@@ -70,8 +70,8 @@ The project comes with a made-up shop: customers, products, orders and returns. 
 1. Click **Run dbt build**. When it's done, open **Models** and click **New model**.
 2. Start from `Shop_orders_Orders` and name the model `category_sales`.
 3. Combine it with `Shop_products`, matching `sku` with `sku`.
-4. Add a filter: `status` **is** `shipped`.
-5. Tick **Summarize with totals**. Then tick `category` to group by it, and `amount` to total it.
+4. Under **Filters**, add a filter: `status` **is** `shipped`.
+5. Under **Columns**, choose **Totals for each group**. Then tick `category` to group by it, and `amount` to total it.
 6. Click **Preview**. You should see:
 
    | Category | Total |
