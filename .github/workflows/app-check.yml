@@ -72,9 +72,13 @@ jobs:
       - name: Check that none were skipped
         run: "! grep -E '[0-9]+ skipped' \"$RUNNER_TEMP/tests.txt\""
 
+  # Builds the page, then clicks through it in Microsoft Edge, which is part of Windows.
   page:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,6 +91,23 @@ jobs:
         run: |
           npm ci --no-fund --no-audit
           npm run build
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12.10" # the same as .venv
+      - name: Install dbt Studio
+        run: |
+          python -m venv .venv
+          .venv/Scripts/python -m pip install -r webapp/requirements-dev.txt -c ci/requirements.txt
+      - name: Test the page in a browser
+        run: .venv/Scripts/python -m pytest -q webapp/browser_tests --tracing retain-on-failure --screenshot only-on-failure --output browser-results
+      - name: Keep pictures and recordings of failed tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-results
+          path: browser-results
+          if-no-files-found: ignore # the page may have failed to build
+          retention-days: 7
 
   # One result for all of the above, so the rules for main only need to name this one.
   app:
