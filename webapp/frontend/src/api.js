@@ -26,6 +26,8 @@ export async function downloadTable(id, name, format) {
 
 export const startBuild = (fullRefresh) => post('/build', { full_refresh: fullRefresh })
 
+export const drawChart = (id, choice) => post(`/chart/${encodeURIComponent(id)}`, choice)
+
 export const swapSeed = (name) => api(`/seeds/${encodeURIComponent(name)}/swap`, { method: 'POST' })
 
 export const deleteSeed = (name, dropTable) => post(`/seeds/${encodeURIComponent(name)}/delete`, { drop_table: dropTable })

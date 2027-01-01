@@ -34,6 +34,7 @@ def listing(project: Project) -> dict:
     parents = _parents(project, ours)
     for name, recipe in sorted(ours.items()):
         found.append({
+            "id": models.current_id(project, f"model.{project.config.get('name')}.{recipe['model']['name']}"),
             "name": recipe["model"]["name"],
             "source": " and ".join(label(s) for s in _sources(recipe["model"])),
             "problem": difference(project, recipe),

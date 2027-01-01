@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import { api, downloadTable, keepAsText } from './api.js'
+import { useState } from 'react'
+import { api, keepAsText } from './api.js'
+import TableView, { Rows } from './TableView.jsx'
 
 const LABELS = { success: 'Built', pass: 'Passed', error: 'Failed', warn: 'Warning', skipped: 'Skipped' }
 
@@ -49,7 +50,7 @@ export default function Results({ run, onRebuild, title = 'Results', failures = 
   )
 
   return (
-    <section className={preview ? 'fill split' : ''}>
+    <section className={preview ? 'fill split even' : ''}>
       <div className="pane">
         <h2>{title}</h2>
         <p className={`notice ${outcome.kind}`}>{outcome.text} in {run.seconds} s{counts(run.results)}.</p>
@@ -79,7 +80,7 @@ export default function Results({ run, onRebuild, title = 'Results', failures = 
         )}
         {run.log && <details className="group"><summary>Full dbt output</summary><pre>{run.log}</pre></details>}
       </div>
-      {preview && <Preview key={preview.id} table={preview} onClose={() => setPreview(null)} />}
+      {preview && <TableView key={preview.id} table={preview} onClose={() => setPreview(null)} />}
     </section>
   )
 }
@@ -163,60 +164,6 @@ function Problem({ problem, seed, onRebuild }) {
       {kept && onRebuild && <button onClick={onRebuild}>Rebuild from scratch</button>}
       {error && <p className="notice bad" role="alert">{error}</p>}
       {problem.raw && <details><summary>Original message</summary><pre>{problem.raw}</pre></details>}
-    </div>
-  )
-}
-
-function Preview({ table, onClose }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  async function download(format) {
-    setBusy(true)
-    setError('')
-    try {
-      await downloadTable(table.id, table.name, format)
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  // On a narrow window it isn't beside the list, so bring it into view.
-  const top = useRef(null)
-  useEffect(() => { top.current.scrollIntoView({ block: 'nearest' }) }, [])
-
-  return (
-    <div className="pane preview rows" ref={top} role="region" aria-label={`Rows of ${table.name}`}>
-      <div className="row">
-        <h3>{table.name}</h3>
-        <span className="muted">{table.truncated ? `First ${table.rows.length} rows. Downloads include every row.` : `${table.rows.length} ${table.rows.length === 1 ? 'row' : 'rows'}`}</span>
-        <button className="end" onClick={onClose}>Close</button>
-      </div>
-      <div className="row">
-        <button disabled={busy} onClick={() => download('xlsx')}>Download for Excel</button>
-        <button disabled={busy} onClick={() => download('csv')}>Download CSV</button>
-        {busy && <span className="muted">Preparing the file…</span>}
-      </div>
-      {error && <p className="notice bad" role="alert">{error}</p>}
-      <Rows table={table} />
-    </div>
-  )
-}
-
-export function Rows({ table }) {
-  const checked = (name) => (table.column && name.toLowerCase() === table.column.toLowerCase() ? 'checked' : '')
-  return (
-    <div className="scroll">
-      <table>
-        <thead><tr>{table.columns.map((c, i) => <th key={i} className={checked(c)}>{c}</th>)}</tr></thead>
-        <tbody>
-          {table.rows.map((row, i) => (
-            <tr key={i}>{row.map((v, j) => <td key={j} className={`${typeof v === 'number' ? 'number' : ''} ${checked(table.columns[j])}`}>{v === null ? <em>blank</em> : String(v)}</td>)}</tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   )
 }

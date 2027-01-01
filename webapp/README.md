@@ -83,6 +83,8 @@ Tests of building in Postgres also need dbt Core, which the page can install.
 - The top of "Publish" compares this folder with GitHub each time it's opened or returned to. That only reads, and never
   opens a window to sign in. "Switch to main" is offered once the branch's work is merged, with the same checks as "Get
   latest". A squash merge can't be recognised.
+- A chart is worked out by DuckDB from every row of a built table, not from the 100 rows on the page. Names become bars,
+  the 20 largest first, and dates become a line with gaps where a period has no rows. Choices are kept in the browser only.
 - There is no login. The server only listens on this computer and refuses other websites.
 - The page's title is in `dbt_studio/title.txt`. Without it, the page shows dbt's project name.
 - `DBT_STUDIO_PROJECT` points it at a different dbt project folder.
