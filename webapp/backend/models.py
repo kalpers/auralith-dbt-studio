@@ -13,7 +13,7 @@ from . import sources as database
 from .errors import explain
 from .excel import table_name
 from .project import Project, ProjectError
-from .query import FILTERS, Query, kind_of, literal, quote
+from .query import FILTERS, Query, kind_of, literal, plain_number, quote
 from .seeds import NAME, RESERVED
 from .warehouse import opened, sample
 
@@ -301,7 +301,7 @@ def _check_maths(calc: Calculation, kinds: list[str]):
     if set(kinds) != {"number"}:
         raise ProjectError(f"“{calc.name}” uses a column that doesn't hold numbers, so it can't do maths with it.")
     for part in calc.parts:
-        if part.table == "number" and not re.fullmatch(r"-?\d{1,15}(\.\d{1,10})?", part.value.strip()):
+        if part.table == "number" and not re.fullmatch(r"-?\d{1,15}(\.\d{1,10})?", plain_number(part.value) or ""):
             raise ProjectError(f"“{part.value.strip()}” isn't a number that “{calc.name}” can use. Leave out commas and symbols."
                                if part.value.strip() else f"Fill in the number in “{calc.name}”.")
     if calc.op == "divide" and calc.parts[1].table == "number" and not float(calc.parts[1].value):

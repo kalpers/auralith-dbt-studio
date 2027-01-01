@@ -191,6 +191,9 @@ GOOD = maths("a", column("qty"), "multiply", column("price"))
     ([maths("a", column("qty"), "add", number("1,000"))], "Leave out commas"),
     ([maths("a", column("qty"), "add", number("1; drop table x"))], "isn't a number"),
     ([maths("a", column("qty"), "add", number(""))], "Fill in the number"),
+    ([maths("a", column("qty"), "add", number("."))], "isn't a number"),
+    ([maths("a", column("qty"), "add", number("$5"))], "isn't a number"),
+    ([maths("a", column("qty"), "divide", number(".0"))], "divide by zero"),
     ([maths("a", column("qty"), "divide", number("0.0"))], "divide by zero"),
     ([{**GOOD, "parts": GOOD["parts"][:1]}], "two parts"),
     ([text("a", column("product"))], "at least two"),
@@ -205,6 +208,25 @@ GOOD = maths("a", column("qty"), "multiply", column("price"))
 ])
 def test_mistakes_are_explained(shared, calculations, words):
     assert words in problem(shared, *calculations)
+
+
+@pytest.mark.parametrize("typed, full", [(".5", "0.5"), ("-.5", "-0.5"), ("5.", "5"), (" .25 ", "0.25")])
+def test_numbers_can_be_typed_the_short_way(shared, typed, full):
+    def answer(value):
+        made = [maths(op, column("qty"), op, number(value)) for op in ("add", "subtract", "multiply", "divide")]
+        shown = preview(shared, model(*made, label("size", ("discount", "main", "more", value, "big"), otherwise="small")))
+        assert shown.status_code == 200, shown.text
+        return shown.json()
+
+    assert answer(typed) == answer(full)  # the SQL as well as the rows
+
+
+def test_short_numbers_build(shared):
+    saved = shared.http.post("/api/models", json=model(maths("half", column("price"), "multiply", number(".5")), name="halves"))
+    assert saved.status_code == 201, saved.text
+    assert "price * 0.5" in (shared.root / "models" / "halves.sql").read_text(encoding="utf-8")
+    assert shared.build()["ok"]
+    assert results(shared, maths("half", column("price"), "multiply", number(".5"))) == [[50.25, 10, 25, 5]]
 
 
 def test_calculations_cannot_grow_without_limit(shared):

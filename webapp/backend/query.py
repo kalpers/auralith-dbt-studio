@@ -51,6 +51,14 @@ def literal(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
 
+def plain_number(text: str) -> str | None:
+    """A typed number as SQL, or None if it isn't one. ".5" becomes "0.5" and "5." becomes "5"."""
+    found = re.fullmatch(r"(-?)([0-9]*)(?:\.([0-9]*))?", text.strip())
+    if not found or not (found[2] or found[3]):
+        return None
+    return f"{found[1]}{found[2] or '0'}{'.' + found[3] if found[3] else ''}"
+
+
 def kind_of(duckdb_type: str) -> str:
     if duckdb_type == "VARCHAR":
         return "text"
@@ -81,9 +89,10 @@ def condition(rule, column: str, duckdb_type: str, title: str | None = None, bla
                            else f"Fill in the value to compare “{title}” with.")
     compare = "<>" if rule.op == "is_not" and not blanks else COMPARE.get(rule.op)
     if kind == "number":
-        if not re.fullmatch(r"-?\d+(\.\d+)?", value):
+        number = plain_number(value)
+        if number is None:
             raise ProjectError(f"“{value}” isn't a number, so it can't be compared with “{title}”. Leave out commas and symbols.")
-        return f"{column} {compare} {value}"
+        return f"{column} {compare} {number}"
     if kind == "date":
         try:
             day = date.fromisoformat(value).isoformat()
@@ -198,7 +207,7 @@ class Query:
     def _size(self, part) -> tuple[int, int] | None:
         """(digits, decimals), or None for a number that isn't exact."""
         if part.table == "number":
-            digits, _, decimals = part.value.strip().lstrip("-").partition(".")
+            digits, _, decimals = self._number(part).lstrip("-").partition(".")
             return len(digits + decimals), len(decimals)
         kind = self._type_of(part)
         found = re.fullmatch(r"DECIMAL\((\d+),\s*(\d+)\)", kind)
@@ -209,8 +218,11 @@ class Query:
     def _type_of(self, item) -> str:
         return self.available.get(item.table, {}).get(item.column, "")
 
+    def _number(self, part) -> str:
+        return plain_number(part.value) or part.value.strip()  # models.py explains one that isn't a number
+
     def _whole(self, part) -> bool:
-        return "." not in part.value if part.table == "number" else "INT" in self._type_of(part)
+        return "." not in self._number(part) if part.table == "number" else "INT" in self._type_of(part)
 
     def _calculated(self, calc_id: str) -> str:
         if calc_id not in self.made:
@@ -224,7 +236,7 @@ class Query:
     def _maths(self, calc) -> str:
         parts = []
         for part in calc.parts:
-            number = part.value.strip()
+            number = self._number(part)
             parts.append(self._column(part.table, part.column) if part.table != "number" else f"({number})" if number.startswith("-") else number)
         if calc.op == "divide":
             # Postgres drops the decimals of whole numbers and stops at a zero. DuckDB makes that infinity.
