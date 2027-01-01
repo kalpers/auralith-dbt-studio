@@ -38,14 +38,14 @@ main > .notice { margin: 12px 24px 0; }
 .build button:last-child { border-radius: 0 6px 6px 0; border-left-color: var(--bg); padding: 5px 9px; }
 #build-options { inset: 56px 16px auto auto; margin: 0; width: 320px; max-width: calc(100vw - 32px); padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); box-shadow: 0 6px 24px #0003; }
 .tabs { display: flex; gap: 20px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
-.tabs a { padding: 6px 2px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); text-decoration: none; }
-.tabs a[aria-current] { border-color: var(--accent); color: var(--text); font-weight: 600; }
+.tabs :is(a, button) { padding: 6px 2px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); text-decoration: none; }
+.tabs span { font-size: .85rem; font-weight: 400; color: var(--muted); }
+.tabs :is(a, button)[aria-current] { border-color: var(--accent); color: var(--text); font-weight: 600; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Sections that use the whole height, such as two panes that scroll on their own. */
 .fill { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .fill > .scroll { flex: 1; min-height: 0; max-height: none; }
 .split { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 5fr) minmax(0, 3fr); gap: 24px; }
-.split.wide { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 .split.list { grid-template-columns: 270px minmax(0, 1fr); }
 .pane { min-width: 0; overflow: auto; padding-right: 4px; }
 .pane.preview { padding-left: 24px; border-left: 1px solid var(--line); }
@@ -102,7 +102,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .calc .row { gap: 8px; }
 .calc .row > select:not(.sign) { flex: 1 1 116px; min-width: 0; max-width: 200px; }
 .calc input[type=text] { width: 112px; }
-.calc input[type=number] { width: 96px; }
+.calc input[type=number] { width: 72px; }
 .calc > p { margin: 8px 0 0; }
 .group { padding: 10px 0; border-top: 1px solid var(--line); margin: 0; }
 .group > summary { font-size: 1rem; color: var(--text); }
@@ -110,12 +110,16 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .group .item:first-of-type { margin-top: 8px; }
 .fields { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .fields .field { margin-top: 0; }
-.fields :is(select, input) { width: 210px; font-size: .92rem; }
+.fields :is(select, input) { width: 250px; font-size: .92rem; }
 .columns { margin-top: 12px; }
 .columns :is(th, td) { padding: 5px 8px 5px 0; }
-.columns select { width: 116px; }
-.columns input[type=text] { width: 122px; }
-.wide .columns :is(select, input[type=text]) { width: 104px; }
+.columns input[type=text] { width: 170px; }
+.columns td > select { width: 150px; }
+.columns .opened > * { border-bottom: 0; }
+.columns .choice-list { padding: 2px 0 12px 22px; white-space: normal; }
+.choice-list .row + .row { margin-top: 8px; }
+.options { max-width: 200px; padding: 4px 10px; text-align: left; white-space: normal; color: var(--muted); }
+.options.active { color: var(--accent); }
 .columns thead th { z-index: 1; min-width: 46px; white-space: normal; vertical-align: bottom; font-size: .82rem; color: var(--muted); }
 .columns tbody th { position: static; font-weight: 600; }
 .columns .left-out th { font-weight: 400; color: var(--muted); }
