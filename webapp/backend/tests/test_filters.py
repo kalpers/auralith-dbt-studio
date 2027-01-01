@@ -112,7 +112,7 @@ JOIN = {"source": "seed.studio.people", "left": "person", "right": "id", "keep":
 ])
 def test_join_counts_follow_the_filters(shared, keep, filters, expected):
     shown = preview(shared, model(*filters, join={**JOIN, "keep": keep}))
-    assert {k: shown["join"][k] for k in expected} == expected
+    assert {k: shown["joins"][0][k] for k in expected} == expected
     assert shown["filters"]["after"] == expected["result"] == len(shown["rows"])
 
 

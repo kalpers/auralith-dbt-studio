@@ -47,7 +47,9 @@ Tests of building in Postgres also need dbt Core, which the page can install.
   database table in its own file, and for a model written by hand in a new `_<name>.yml` beside it. Text that someone
   wrote in another file is shown, but not changed. dbt treats descriptions as templates, so `{{` is written as
   `{{ "{{" }}`. Snapshots and sources written by hand aren't listed.
-- A model can combine two tables, matched on one column from each. The preview counts rows that are dropped, left
+- A model can combine up to six tables, each matched on one column with any table before it. Its choices are saved as
+  version 2 once there are more than two, so an older copy of the app refuses them instead of dropping tables.
+  For each table, the preview counts rows that are dropped, left
   blank or repeated.
 - Calculated columns are maths on two parts, if/then labels or joined text. Each can use those above it. A blank or a
   division by zero gives a blank, and division keeps its decimals, so DuckDB and Postgres agree. DuckDB stops when a

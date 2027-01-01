@@ -82,8 +82,8 @@ def test_joined_summary_shows_the_repeat(app):
     join = {"source": "seed.studio.people", "left": "person", "right": "id", "keep": "matching"}
     shown = save_and_build(app, summary(
         column("name", table="join"), column("amount", total="sum"), column("day", "month", period="month"), join=join, count_name="n"))
-    assert shown["join"]["repeated"] == 2 and shown["join"]["extra"] == 2
-    assert shown["summary"] == {"before": shown["join"]["result"], "after": 5}
+    assert shown["joins"][0]["repeated"] == 2 and shown["joins"][0]["extra"] == 2
+    assert shown["summary"] == {"before": shown["joins"][0]["result"], "after": 5}
     assert shown["sql"].rstrip().endswith("group by 1, 3")
 
 

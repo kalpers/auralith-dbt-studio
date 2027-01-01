@@ -111,9 +111,18 @@ def test_calculations_give_the_same_answers(app, server, writer):  # noqa: F811
         "totals": [maths("t1", column("exact", "calc"), "divide", column("id")), maths("t2", column("rate"), "divide", {"table": "count", "column": "rows"})]})
     assert summary.status_code == 201, summary.text
     assert app.build()["ok"]
+    add(app, "one")
+    several = app.http.post("/api/models", json={"source": "source.shop.orders", "name": "three_tables",
+        "join": {"source": "model.studio.worked_out", "left": "id", "right": "id"},
+        "more": [{"id": "join2", "source": "source.shop.one", "to": "join", "left": "size", "right": "only_column"}],
+        "calculations": [maths("c1", column("amount"), "multiply", column("half", "join"))],
+        "columns": [{"source": "id", "name": "id"}, {"table": "calc", "source": "c1", "name": "c1", "decimals": 2},
+                    {"table": "join", "source": "words", "name": "words"}, {"table": "join2", "source": "only_column", "name": "other"}]})
+    assert several.status_code == 201, several.text
+    assert app.build()["ok"]
     done = build(app)
     assert done["ok"], done["log"]
-    for name in ("worked_out", "by_size"):
+    for name in ("worked_out", "by_size", "three_tables"):
         with duckdb.connect(str(app.root / "warehouse.duckdb"), read_only=True) as here:
             local = here.execute(f"select * from {name} order by 1").fetchall()
         real = rows(server, f"select * from analytics.{name} order by 1")
