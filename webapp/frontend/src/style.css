@@ -9,6 +9,7 @@
   --bad: light-dark(#b02318, #ff9a8f);
   --warn: light-dark(#835300, #edbd5c);
   --chosen: light-dark(#e8f0f9, #232c36);
+  --chart: light-dark(#0b5cad, #3987e5);
   font: 16px/1.5 system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -46,6 +47,7 @@ main > .notice { margin: 12px 24px 0; }
 .fill { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .fill > .scroll { flex: 1; min-height: 0; max-height: none; }
 .split { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 5fr) minmax(0, 3fr); gap: 24px; }
+.split.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .split.list { grid-template-columns: 270px minmax(0, 1fr); }
 .pane { min-width: 0; overflow: auto; padding-right: 4px; }
 .pane.preview { padding-left: 24px; border-left: 1px solid var(--line); }
@@ -88,6 +90,26 @@ pre { max-height: 320px; overflow: auto; font-size: .82rem; white-space: pre-wra
 table { border-collapse: collapse; font-size: .9rem; }
 th, td { padding: 6px 16px 6px 0; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { position: sticky; top: 0; background: var(--bg); }
+.chart { margin-top: 12px; transition: opacity .15s; }
+.chart figcaption { margin-top: 10px; }
+.chart.old { opacity: .5; }
+.chart-choices select { max-width: 190px; }
+.bars { display: grid; grid-template-columns: fit-content(38%) minmax(60px, 1fr); font-size: .9rem; }
+.bars > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; gap: 10px; padding: 4px 0; }
+.bars > div:is(:hover, :focus-visible) { background: var(--chosen); }
+.bars .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bars .track { position: relative; height: 20px; }
+.bars .track i { position: absolute; top: 1px; height: 18px; background: var(--chart); }
+.bars .track b { position: absolute; top: 0; line-height: 20px; white-space: nowrap; font-weight: 400; font-variant-numeric: tabular-nums; }
+.plot { position: relative; }
+.plot svg { display: block; width: 100%; }
+.plot text { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.plot .grid { stroke: var(--line); }
+.plot .cross { stroke: var(--muted); }
+.plot .trend { fill: none; stroke: var(--chart); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.plot circle { fill: var(--chart); stroke: var(--bg); }
+.tip { position: absolute; z-index: 2; pointer-events: none; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); box-shadow: 0 3px 12px #0003; font-size: .85rem; white-space: nowrap; }
+.tip strong { display: block; font-size: .95rem; }
 .number { text-align: right; font-variant-numeric: tabular-nums; }
 td em { color: var(--muted); }
 input:is([type=text], [type=password], [type=number], [type=date]), select, textarea { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); max-width: 100%; }

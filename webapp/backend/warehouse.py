@@ -35,6 +35,10 @@ def relation(project: Project, unique_id: str) -> tuple[str, str]:
     return node["name"], node["relation_name"]
 
 
+def missing_table() -> ProjectError:
+    return ProjectError("This table hasn't been built yet. Run a build first.")
+
+
 def readable(connection, sql: str) -> str:
     """The same query, with times that have a time zone as text.
 

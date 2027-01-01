@@ -3,7 +3,7 @@ import { api, createModel, deleteModel, previewModel, swapModel, updateModel } f
 import Calculations, { resultKind, uses } from './Calculations.jsx'
 import Filters from './Filters.jsx'
 import ModelList from './ModelList.jsx'
-import { Rows } from './Results.jsx'
+import TableView, { Rows } from './TableView.jsx'
 
 const FAILURES = {
   not_null: (n) => `${n.toLocaleString()} ${n === 1 ? 'row is' : 'rows are'} blank`,
@@ -31,6 +31,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
   const [saved, setSaved] = useState(null)
   const [editing, setEditing] = useState(null) // the saved model being changed
   const [tab, setTab] = useState('tables')
+  const [viewing, setViewing] = useState(null) // a built model, beside the list
   const side = useRef(null)
   const blocked = disabled || busy
 
@@ -39,6 +40,7 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     [],
   )
   useEffect(() => { loadSaved() }, [loadSaved, disabled, changes]) // again after each build
+  useEffect(() => setViewing(null), [disabled, changes]) // its rows may have changed
   useEffect(() => { if (saved) onCount(saved.models.length) }, [saved, onCount])
 
   async function attempt(work) {
@@ -109,6 +111,11 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
     }
     // Nothing has changed yet, so what was saved is what the form holds.
     setPreview(await previewModel({ ...choices, editing: true }))
+  })
+
+  const view = (model) => attempt(async () => {
+    setViewing(null)
+    setViewing({ id: model.id, ...(await api(`/preview/${encodeURIComponent(model.id)}`)) })
   })
 
   const remove = (model, dropTable) => attempt(async () => {
@@ -277,12 +284,15 @@ export default function Builder({ changes, disabled, onChanged, onCount }) {
 
   if (!tables) {
     return (
-      <section>
+      <section className={viewing ? 'fill split even' : ''}>
+        <div className="pane">
         <h2>Models</h2>
         <p className="muted">Make a tidied copy of a table, or combine two: pick columns, clean them up and add checks.</p>
         <button disabled={blocked} onClick={open}>New model</button>
         {note}
-        {saved && <ModelList saved={saved} disabled={blocked} onEdit={edit} onDelete={remove} onSwap={swap} />}
+        {saved && <ModelList saved={saved} disabled={blocked} viewing={viewing?.id} onView={view} onEdit={edit} onDelete={remove} onSwap={swap} />}
+        </div>
+        {viewing && <TableView key={viewing.id} table={viewing} onClose={() => setViewing(null)} />}
       </section>
     )
   }

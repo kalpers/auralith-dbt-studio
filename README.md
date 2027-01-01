@@ -47,7 +47,7 @@ always at the top.
 3. **Click New model** in **Models** to make a new table from one you've built. Choose what to start from, pick your options, then
    click **Preview** and **Save model**.
 4. **Build again**. **Results** opens when it's done, with any problems first. If a check fails, **Show these rows** lists the rows to fix.
-5. **Click View rows**, then **Download for Excel** or **Download CSV**.
+5. **Click View rows**, or **View** beside a model, to see the rows. Then choose **Chart**, **Download for Excel** or **Download CSV**.
 6. **Share your work** with **Review and publish** in **Publish**. Tick the changes, describe them and click **Publish**, then open the
    pull request on GitHub. After it's merged, come back to **Publish** and click **Get latest** (not `git pull`), which also brings down other people's work. This needs [Git](https://git-scm.com) and a project you got with `git clone`, not a ZIP.
 
