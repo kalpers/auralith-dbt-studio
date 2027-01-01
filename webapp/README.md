@@ -28,6 +28,17 @@ The Postgres tests need a throwaway server, and are skipped without one:
 
 Tests of building in Postgres also need dbt Core, which the page can install.
 
+The tests in `webapp/browser_tests` click through the page in Microsoft Edge. They use the built page, so build it
+first. Add `--headed --slowmo 500` to watch them:
+
+    npm --prefix webapp/frontend run build
+    .venv\Scripts\python -m pytest webapp/browser_tests
+
+When one fails on GitHub, the "app check" run has a `browser-results` download with a picture and a recording. To
+play the recording, unzip the download and use the path of its `trace.zip`:
+
+    .venv\Scripts\python -m playwright show-trace trace.zip
+
 ## How it works
 
 - dbt always runs as a separate process, one build at a time.

@@ -1,3 +1,6 @@
 -r requirements.txt
 pytest
 httpx
+# For webapp/browser_tests. Exact versions, because a newer one may not suit the tests.
+playwright==1.66.1
+pytest-playwright==0.10.0
