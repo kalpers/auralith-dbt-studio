@@ -92,6 +92,7 @@ def test_calculations_give_the_same_answers(app, server, writer):  # noqa: F811
         maths("long", column("exact", "calc"), "multiply", number("1.12345678")),
         maths("huge", column("id"), "multiply", number("2000000000")),
         maths("minus", column("id"), "subtract", number("-3")),
+        maths("part", column("amount"), "multiply", number("-.5")),
         label("size", ("amount", "main", "more", "100", "Large"), otherwise="Small"),
         label("status", ("state", "main", "is_not", "new", "It's moving"), ("amount", "main", "blank", "", "No amount"), otherwise="New"),
         label("early", ("day", "main", "less", "2026-02-01", "Early"), ("paid", "main", "true", "", "Paid"), otherwise="Late"),
